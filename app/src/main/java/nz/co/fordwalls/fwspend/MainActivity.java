@@ -22,7 +22,9 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.io.File;
 
 public class MainActivity extends Activity {
-    final int BG=0xff101720,PANEL=0xff192637,INK=0xfff3f7fc,MUTED=0xffaab9ca,BLUE=0xff18599b;
+    int BG=0xff101923,PANEL=0xff192b3d,INK=0xfff3f7fc,MUTED=0xffafc0d2,BLUE=0xff2466be,ACCENT=0xff86c2ff,EDGE=0xff36516d;
+    android.content.SharedPreferences prefs; TextView totalLabel,summary; boolean updating=false;
+    static final String[] PERIODS={"This month","This week","This year","All time"};
     final NumberFormat money=NumberFormat.getCurrencyInstance(new Locale("en","NZ"));
     final ArrayList<Entry> entries=new ArrayList<>();
     Store store; TextView total; History adapter;
@@ -41,52 +43,70 @@ public class MainActivity extends Activity {
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
-    GradientDrawable bg(int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(12));return d;}
+    GradientDrawable bg(int color){return surface(color,color,0,16);}
+    GradientDrawable surface(int top,int bottom,int edge,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{top,bottom});d.setCornerRadius(dp(radius));if(edge!=0)d.setStroke(dp(1),edge);return d;}
+    void gap(LinearLayout l,int height){View v=new View(this);l.addView(v,new LinearLayout.LayoutParams(1,dp(height)));}
+    void wide(LinearLayout l,View v){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);l.addView(v,lp);}
+    void weight(LinearLayout l,View v){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);if(l.getChildCount()>0)lp.leftMargin=dp(8);l.addView(v,lp);}
+    void styleButton(Button b,boolean primary){b.setAllCaps(false);b.setTextSize(14);b.setTypeface(null,Typeface.BOLD);b.setTextColor(primary?0xffffffff:ACCENT);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(10),dp(8),dp(10),dp(8));b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),surface(primary?BLUE:PANEL,primary?BLUE:BG,primary?ACCENT:EDGE,16),null));}
+    Button button(String title,boolean primary){Button b=new Button(this);b.setText(title);styleButton(b,primary);return b;}
+    void field(EditText e){e.setTextColor(INK);e.setHintTextColor(MUTED);e.setTextSize(17);e.setMinHeight(dp(48));e.setPadding(dp(13),dp(8),dp(13),dp(8));e.setBackground(surface(BG,BG,EDGE,12));}
+    void label(LinearLayout form,String name,View field){gap(form,6);form.addView(bold(name,12,MUTED));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(4);form.addView(field,lp);}
+    TextView bold(String s,int size,int color){TextView t=text(s,size,color);t.setTypeface(null,Typeface.BOLD);return t;}
+    void palette(int mode){if(mode==1){BG=0xff191319;PANEL=0xff30212b;BLUE=0xffa52b43;ACCENT=0xffff9aaa;EDGE=0xff65404c;MUTED=0xffd1b6c0;}else if(mode==2){BG=0xff14171a;PANEL=0xff24292e;BLUE=0xff495868;ACCENT=0xffc3d1df;EDGE=0xff4a555f;MUTED=0xffb8c1cb;}}
+    int period(){return Math.max(0,Math.min(3,prefs.getInt("dashboardPeriod",3)));}
+    long periodStart(int pos){Calendar from=Calendar.getInstance();from.set(Calendar.HOUR_OF_DAY,0);from.set(Calendar.MINUTE,0);from.set(Calendar.SECOND,0);from.set(Calendar.MILLISECOND,0);if(pos==0)from.set(Calendar.DAY_OF_MONTH,1);else if(pos==1)from.add(Calendar.DAY_OF_MONTH,-((from.get(Calendar.DAY_OF_WEEK)+5)%7));else if(pos==2)from.set(Calendar.DAY_OF_YEAR,1);return pos==3?Long.MIN_VALUE:from.getTimeInMillis();}
+    void dashboard(){int pos=period();long start=periodStart(pos),now=System.currentTimeMillis();BigDecimal sum=BigDecimal.ZERO;int count=0;for(Entry e:entries){if(e.when<start||(pos!=3&&e.when>now))continue;sum=sum.add(BigDecimal.valueOf(e.cents,2));count++;}totalLabel.setText(PERIODS[pos]+" · NZD");total.setText(money.format(sum));summary.setText(count+" recorded "+(count==1?"payment":"payments")+" · tap to change period");}
+    void selectPeriod(){new AlertDialog.Builder(this).setTitle("Dashboard total").setSingleChoiceItems(PERIODS,period(),(d,n)->{prefs.edit().putInt("dashboardPeriod",n).apply();dashboard();d.dismiss();}).setNegativeButton("Cancel",null).show();}
+    void settings(){LinearLayout body=column();body.setPadding(dp(18),dp(4),dp(18),dp(16));body.addView(bold("Appearance",16,ACCENT));Button theme=button("Theme · "+new String[]{"Falcon Blue","Mustang Red","Graphite"}[Math.max(0,Math.min(2,prefs.getInt("theme",0)))],false);wide(body,theme);Button periodButton=button("Dashboard period · "+PERIODS[period()],false);wide(body,periodButton);
+        gap(body,16);body.addView(bold("Your data",16,ACCENT));body.addView(text("Spending and plans stay on this device. Exported files are not encrypted.",14,MUTED));Button backup=button("Backup, restore and CSV export",false);wide(body,backup);
+        gap(body,12);body.addView(text("FORD WALLS / SOFTWARE · FW SPEND",11,MUTED));
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);AlertDialog d=new AlertDialog.Builder(this).setTitle("Settings").setView(scroll).setPositiveButton("Done",null).create();d.show();
+        theme.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Choose FW theme").setSingleChoiceItems(new String[]{"Falcon Blue","Mustang Red","Graphite"},prefs.getInt("theme",0),(x,n)->{x.dismiss();d.dismiss();prefs.edit().putInt("theme",n).apply();recreate();}).setNegativeButton("Cancel",null).show());periodButton.setOnClickListener(v->{d.dismiss();selectPeriod();});backup.setOnClickListener(v->{d.dismiss();new SpendData(this).show();});
+    }
     String amount(long c){return money.format(BigDecimal.valueOf(c,2));}
     String date(long t){return DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(new Date(t));}
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);store=new Store(this);if(b!=null && b.getString("receiptPath")!=null)receiptPhoto=new File(b.getString("receiptPath"));
-        LinearLayout root=column();root.setBackgroundColor(BG);
+        prefs=getSharedPreferences("fw_spend_settings",MODE_PRIVATE);int mode=Math.max(0,Math.min(2,prefs.getInt("theme",0)));setTheme(mode==1?R.style.AppTheme_Red:mode==2?R.style.AppTheme_Graphite:R.style.AppTheme);palette(mode);super.onCreate(b);store=new Store(this);if(b!=null && b.getString("receiptPath")!=null)receiptPhoto=new File(b.getString("receiptPath"));
+        LinearLayout root=column();root.setBackground(surface(PANEL,BG,0,0));
         root.setPadding(dp(16),dp(12),dp(16),dp(12));
         if(android.os.Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener((v,i)->{
             android.graphics.Insets bars=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             v.setPadding(dp(16)+bars.left,dp(12)+bars.top,dp(16)+bars.right,dp(12)+bars.bottom);return i;});
-        TextView title=text("FW Spend",26,INK);title.setTypeface(null,Typeface.BOLD);root.addView(title);
-        LinearLayout panel=column();panel.setPadding(dp(16),dp(12),dp(16),dp(12));panel.setBackground(bg(PANEL));panel.addView(text("Total spent · NZD",14,MUTED));total=text("",32,INK);panel.addView(total);
-        LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.topMargin=dp(12);pp.bottomMargin=dp(12);root.addView(panel,pp);
-        Button add=new Button(this);add.setText("+ Add expenditure");add.setAllCaps(false);add.setTextSize(18);add.setTextColor(INK);add.setBackground(bg(BLUE));root.addView(add,new LinearLayout.LayoutParams(-1,dp(54)));add.setOnClickListener(v->edit(null));
-        LinearLayout actions=new LinearLayout(this);
-        Button scan=new Button(this), stats=new Button(this);scan.setText("Scan receipt");stats.setText("Stats");scan.setAllCaps(false);stats.setAllCaps(false);
-        actions.addView(scan,new LinearLayout.LayoutParams(0,dp(52),1));actions.addView(stats,new LinearLayout.LayoutParams(0,dp(52),1));Button plan=new Button(this);plan.setText("Plan");plan.setAllCaps(false);actions.addView(plan,new LinearLayout.LayoutParams(0,dp(52),1));root.addView(actions);
-        Button dataButton=new Button(this);dataButton.setText("Backup / export");dataButton.setAllCaps(false);root.addView(dataButton,new LinearLayout.LayoutParams(-1,dp(46)));dataButton.setOnClickListener(v->new SpendData(this).show());
-        plan.setOnClickListener(v->new Planner(this).show());
-        scan.setOnClickListener(v->chooseReceipt());stats.setOnClickListener(v->showStats());
-        TextView h=text("History",18,INK);h.setPadding(0,dp(18),0,dp(8));root.addView(h);
+        LinearLayout mast=new LinearLayout(this);mast.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.fw_spend);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setBackground(bg(PANEL));logo.setClipToOutline(true);mast.addView(logo,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        LinearLayout brand=column();brand.setPadding(dp(10),0,0,0);brand.addView(bold("FW SPEND",22,INK));brand.addView(text("FORD WALLS / PERSONAL FINANCE",10,ACCENT));mast.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton gear=new ImageButton(this);gear.setImageResource(R.drawable.ic_settings);gear.setColorFilter(ACCENT);gear.setContentDescription("Settings");gear.setBackground(surface(PANEL,BG,EDGE,14));gear.setPadding(dp(11),dp(11),dp(11),dp(11));mast.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));gear.setOnClickListener(v->settings());root.addView(mast);
+        LinearLayout panel=column();panel.setPadding(dp(18),dp(14),dp(18),dp(14));panel.setBackground(surface(PANEL,BG,EDGE,22));totalLabel=bold("",13,ACCENT);panel.addView(totalLabel);total=bold("",34,INK);panel.addView(total);summary=text("",12,MUTED);panel.addView(summary);
+        panel.setOnClickListener(v->selectPeriod());LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.topMargin=dp(14);pp.bottomMargin=dp(12);root.addView(panel,pp);
+        Button add=button("+ Add expenditure",true);add.setTextSize(17);root.addView(add,new LinearLayout.LayoutParams(-1,dp(54)));add.setOnClickListener(v->edit(null));
+        LinearLayout actions=new LinearLayout(this);Button scan=button("Scan receipt",false),stats=button("Stats",false),plan=button("Plan",false);weight(actions,scan);weight(actions,stats);weight(actions,plan);wide(root,actions);
+        plan.setOnClickListener(v->new Planner(this).show());scan.setOnClickListener(v->chooseReceipt());stats.setOnClickListener(v->showStats());TextView h=bold("Spending history",18,INK);h.setPadding(0,dp(18),0,dp(8));root.addView(h);
         FrameLayout frame=new FrameLayout(this);ListView list=new ListView(this);list.setDivider(new android.graphics.drawable.ColorDrawable(BG));list.setDividerHeight(dp(6));adapter=new History();list.setAdapter(adapter);list.setOnItemClickListener((p,v,pos,id)->edit(entries.get(pos)));frame.addView(list,new FrameLayout.LayoutParams(-1,-1));
         TextView empty=text("No expenditure recorded yet.",16,MUTED);empty.setGravity(Gravity.CENTER);frame.addView(empty,new FrameLayout.LayoutParams(-1,-1));list.setEmptyView(empty);root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);root.requestApplyInsets();refresh();
     }
     void refresh(){
-        entries.clear();BigDecimal sum=BigDecimal.ZERO;
+        entries.clear();
         try(Cursor c=store.getReadableDatabase().query("spend",new String[]{"_id","cents","place","spent_at","category","what"},null,null,null,null,"spent_at DESC, _id DESC")){
-            while(c.moveToNext()){Entry e=new Entry(c.getLong(0),c.getLong(1),c.getString(2),c.getLong(3),c.getString(4),c.getString(5));entries.add(e);sum=sum.add(BigDecimal.valueOf(e.cents,2));}
-        }total.setText(money.format(sum));adapter.notifyDataSetChanged();
+            while(c.moveToNext()){Entry e=new Entry(c.getLong(0),c.getLong(1),c.getString(2),c.getLong(3),c.getString(4),c.getString(5));entries.add(e);}
+        }dashboard();adapter.notifyDataSetChanged();
     }
     void edit(Entry e){edit(e,null);}
     void edit(Entry e,ReceiptParser.Result receipt){
         LinearLayout form=column();form.setPadding(dp(22),dp(4),dp(22),dp(8));
-        EditText cost=new EditText(this);cost.setHint("Amount paid (NZD)");cost.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);cost.setSingleLine(true);form.addView(cost);
-        EditText place=new EditText(this);place.setHint("Where");place.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);place.setSingleLine(true);form.addView(place);
-        EditText what=new EditText(this);what.setHint("What was purchased? (optional)");what.setSingleLine(true);what.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);form.addView(what);
+        EditText cost=new EditText(this);cost.setHint("0.00");cost.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);cost.setSingleLine(true);field(cost);cost.setTextSize(25);label(form,"AMOUNT PAID · NZD",cost);
+        EditText place=new EditText(this);place.setHint("Merchant or place");place.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);place.setSingleLine(true);field(place);label(form,"WHERE",place);
+        EditText what=new EditText(this);what.setHint("e.g. Lunch, diesel, phone charger");what.setSingleLine(true);what.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);field(what);label(form,"WHAT · OPTIONAL",what);
         AutoCompleteTextView category=new AutoCompleteTextView(this);category.setHint("Category (optional)");category.setSingleLine(true);category.setThreshold(1);
         TreeSet<String> cats=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);cats.addAll(Arrays.asList(CATEGORIES));for(Entry item:entries)if(!item.category.isEmpty())cats.add(item.category);
-        category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,new ArrayList<>(cats)));LinearLayout catRow=new LinearLayout(this);catRow.addView(category,new LinearLayout.LayoutParams(0,-2,1));Button choose=new Button(this);choose.setText("Choose");choose.setAllCaps(false);catRow.addView(choose);form.addView(catRow);choose.setOnClickListener(v->{String[] options=cats.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Choose category").setItems(options,(x,n)->category.setText(options[n],false)).setNeutralButton("Clear",(x,n)->category.setText("",false)).setNegativeButton("Cancel",null).show();});category.setOnClickListener(v->category.showDropDown());
+        category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,new ArrayList<>(cats)));LinearLayout catRow=new LinearLayout(this);catRow.addView(category,new LinearLayout.LayoutParams(0,-2,1));Button choose=new Button(this);choose.setText("Choose");choose.setAllCaps(false);catRow.addView(choose);field(category);styleButton(choose,false);label(form,"CATEGORY · OPTIONAL",catRow);choose.setOnClickListener(v->{String[] options=cats.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Choose category").setItems(options,(x,n)->category.setText(options[n],false)).setNeutralButton("Clear",(x,n)->category.setText("",false)).setNegativeButton("Cancel",null).show();});category.setOnClickListener(v->category.showDropDown());
         Calendar time=Calendar.getInstance();if(e!=null){cost.setText(BigDecimal.valueOf(e.cents,2).toPlainString());place.setText(e.place);what.setText(e.what);time.setTimeInMillis(e.when);category.setText(e.category,false);}
         if(receipt!=null){if(receipt.amount!=null)cost.setText(receipt.amount);if(receipt.merchant!=null)place.setText(receipt.merchant);
             if(receipt.date!=null)time.set(receipt.date.getYear(),receipt.date.getMonthValue()-1,receipt.date.getDayOfMonth());
             if(receipt.time!=null){time.set(Calendar.HOUR_OF_DAY,receipt.time.getHour());time.set(Calendar.MINUTE,receipt.time.getMinute());}
             form.addView(text("Check all receipt details. Missing date or time defaults to now.",13,MUTED),0);
         }
-        Button day=new Button(this),clock=new Button(this);day.setAllCaps(false);clock.setAllCaps(false);form.addView(day);form.addView(clock);
+        Button day=button("",false),clock=button("",false);LinearLayout timing=new LinearLayout(this);weight(timing,day);weight(timing,clock);label(form,"DATE AND TIME",timing);
         Runnable labels=()->{day.setText(DateFormat.getDateInstance(DateFormat.MEDIUM).format(time.getTime()));clock.setText(DateFormat.getTimeInstance(DateFormat.SHORT).format(time.getTime()));};labels.run();
         day.setOnClickListener(v->new DatePickerDialog(this,(p,y,m,d)->{time.set(y,m,d);labels.run();},time.get(Calendar.YEAR),time.get(Calendar.MONTH),time.get(Calendar.DAY_OF_MONTH)).show());
         clock.setOnClickListener(v->new TimePickerDialog(this,(p,h,m)->{time.set(Calendar.HOUR_OF_DAY,h);time.set(Calendar.MINUTE,m);time.set(Calendar.SECOND,0);time.set(Calendar.MILLISECOND,0);labels.run();},time.get(Calendar.HOUR_OF_DAY),time.get(Calendar.MINUTE),android.text.format.DateFormat.is24HourFormat(this)).show());
@@ -137,7 +157,7 @@ public class MainActivity extends Activity {
     }
     void showStats(){
         LinearLayout body=column();body.setPadding(dp(20),dp(8),dp(20),dp(12));
-        Spinner period=new Spinner(this);period.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"This month","This week","This year","All time"}));body.addView(period);
+        Spinner period=new Spinner(this);period.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,PERIODS));body.addView(period);period.setSelection(period());
         LinearLayout content=column();body.addView(content);
         period.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             public void onNothingSelected(AdapterView<?> p){}
@@ -159,7 +179,7 @@ public class MainActivity extends Activity {
     }
     class History extends BaseAdapter {
         public int getCount(){return entries.size();}public Object getItem(int p){return entries.get(p);}public long getItemId(int p){return entries.get(p).id;}public boolean hasStableIds(){return true;}
-        public View getView(int pos,View old,ViewGroup parent){Entry e=entries.get(pos);LinearLayout row=new LinearLayout(MainActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(12),dp(14),dp(12));row.setBackground(bg(PANEL));LinearLayout left=column();left.addView(text(e.place,17,INK));if(!e.what.isEmpty())left.addView(text(e.what,14,INK));left.addView(text(date(e.when)+(e.category.isEmpty()?"":" · "+e.category),12,MUTED));row.addView(left,new LinearLayout.LayoutParams(0,-2,1));TextView value=text(amount(e.cents),18,INK);value.setTypeface(null,Typeface.BOLD);value.setPadding(dp(8),0,0,0);row.addView(value);return row;}
+        public View getView(int pos,View old,ViewGroup parent){Entry e=entries.get(pos);LinearLayout row=new LinearLayout(MainActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(12),dp(14),dp(12));row.setBackground(surface(PANEL,BG,EDGE,16));LinearLayout left=column();left.addView(text(e.place,17,INK));if(!e.what.isEmpty())left.addView(text(e.what,14,INK));left.addView(text(date(e.when)+(e.category.isEmpty()?"":" · "+e.category),12,MUTED));row.addView(left,new LinearLayout.LayoutParams(0,-2,1));TextView value=text(amount(e.cents),18,ACCENT);value.setTypeface(null,Typeface.BOLD);value.setPadding(dp(8),0,0,0);row.addView(value);return row;}
     }
     @Override protected void onDestroy(){if(store!=null)store.close();super.onDestroy();}
 }

@@ -32,13 +32,13 @@ final class Planner {
         try(Cursor c=a.store.getReadableDatabase().query("plans",new String[]{"_id","kind","name","cents","saved","due","repeat_mode","anchor","done"},"kind=?",new String[]{Integer.toString(tab)},null,null,"done ASC, due ASC, _id DESC")){while(c.moveToNext())result.add(new Item(c));}
         return result;
     }
-    Button button(String title){Button b=new Button(a);b.setText(title);b.setAllCaps(false);return b;}
+    Button button(String title){return a.button(title,title.startsWith("+")||title.equals("Mark paid")||title.equals("Purchased"));}
     String displayDate(String iso){return LocalDate.parse(iso).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM));}
     void show(){
         LinearLayout root=a.column();root.setPadding(a.dp(14),a.dp(4),a.dp(14),a.dp(12));
         Spinner choice=new Spinner(a);choice.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,LABELS));root.addView(choice);
         Button add=button("+ Add");root.addView(add);add.setOnClickListener(v->edit(null));
-        ScrollView scroll=new ScrollView(a);content=a.column();scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,a.dp(350)));
+        ScrollView scroll=new ScrollView(a);content=a.column();scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(a.dp(380),a.getResources().getDisplayMetrics().heightPixels/2)));
         choice.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){tab=pos;render();}});
         page=new AlertDialog.Builder(a).setTitle("Planning").setView(root).setPositiveButton("Close",null).create();page.show();render();
     }
@@ -50,7 +50,7 @@ final class Planner {
         if(tab==2)content.addView(a.text("One next payment per bill; future repeats are not included.",12,a.MUTED));
         if(items.isEmpty())content.addView(a.text("Nothing here yet.",16,a.MUTED));
         for(Item i:items){
-            LinearLayout card=a.column();card.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(8));card.setBackground(a.bg(a.PANEL));
+            LinearLayout card=a.column();card.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(8));card.setBackground(a.surface(a.PANEL,a.BG,a.EDGE,16));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=a.dp(8);content.addView(card,lp);
             card.addView(a.text(i.name,18,a.INK));
             if(i.kind==0){
@@ -67,7 +67,7 @@ final class Planner {
             card.addView(row);
         }
     }
-    EditText field(LinearLayout form,String hint,String value,boolean numeric){EditText e=new EditText(a);e.setHint(hint);e.setSingleLine(true);e.setInputType(numeric?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);e.setText(value);form.addView(e);return e;}
+    EditText field(LinearLayout form,String hint,String value,boolean numeric){EditText e=new EditText(a);e.setHint(hint);e.setSingleLine(true);e.setInputType(numeric?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);e.setText(value);a.field(e);a.label(form,hint,e);return e;}
     long cents(EditText e,boolean zero){
         String raw=e.getText().toString().trim().replace(',','.');
         if(zero&&raw.isEmpty())return 0;
@@ -103,6 +103,7 @@ final class Planner {
         if(repeat==1)return d.plusWeeks(1);if(repeat==2)return d.plusWeeks(2);
         LocalDate n=repeat==3?d.plusMonths(1):d.plusYears(1);return n.withDayOfMonth(Math.min(anchor,n.lengthOfMonth()));
     }
+    ScrollView scrollForm(LinearLayout form){ScrollView s=new ScrollView(a);s.addView(form);return s;}
     void pay(Item item){
         LinearLayout form=a.column();form.setPadding(a.dp(20),a.dp(8),a.dp(20),a.dp(12));
         form.addView(a.text("Confirm the actual amount paid. This adds one entry to spending history.",14,a.MUTED));
@@ -111,7 +112,7 @@ final class Planner {
         EditText what=field(form,"What (optional)",item.name,false);EditText cat=field(form,"Category",item.kind==2?"Bills":"Shopping",false);Button choose=button("Choose category");form.addView(choose);choose.setOnClickListener(v->{TreeSet<String> cats=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);cats.addAll(Arrays.asList(MainActivity.CATEGORIES));for(MainActivity.Entry e:a.entries)if(!e.category.isEmpty())cats.add(e.category);String[] options=cats.toArray(new String[0]);new AlertDialog.Builder(a).setTitle("Choose category").setItems(options,(x,n)->cat.setText(options[n])).setNegativeButton("Cancel",null).show();});
         Calendar time=Calendar.getInstance();Button date=button(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(LocalDate.now()));form.addView(date);
         date.setOnClickListener(v->new DatePickerDialog(a,(p,y,m,day)->{time.set(y,m,day);date.setText(displayDate(LocalDate.of(y,m+1,day).toString()));},time.get(Calendar.YEAR),time.get(Calendar.MONTH),time.get(Calendar.DAY_OF_MONTH)).show());
-        AlertDialog d=new AlertDialog.Builder(a).setTitle(item.kind==2?"Record payment":"Record purchase").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Confirm",null).create();d.show();
+        AlertDialog d=new AlertDialog.Builder(a).setTitle(item.kind==2?"Record payment":"Record purchase").setView(scrollForm(form)).setNegativeButton("Cancel",null).setPositiveButton("Confirm",null).create();d.show();
         d.getButton(-1).setOnClickListener(v->{
             long amount=cents(paid,false);if(amount<0)return;String where=merchant.getText().toString().trim();if(where.isEmpty()){merchant.setError("Enter where");return;}
             SQLiteDatabase db=a.store.getWritableDatabase();boolean ok=false;db.beginTransaction();
