@@ -1,0 +1,4 @@
+# FW Spend handover
+Scope: native Android offline expenditure tracker, amount paid, merchant/place, timestamp. Exact integer cents in SQLite. Newest first, all-time total, edit/delete. No additional features requested. Falcon-blue dark design and numerical amount keyboard.
+Signing first: permanent PKCS12 alias fw-spend, password shared by store and key. Configure repository Actions secrets FW_SPEND_KEYSTORE_B64 and FW_SPEND_KEY_PASSWORD. Do not generate a new key for subsequent versions. Preserve package ID and increase versionCode. Workflow verifies release signature; record public certificate SHA-256 after first signed build and compare on subsequent builds.
+Status: initial source; first build and device test pending. No export/backup. Test add, edit, cancel, confirmed delete, decimal validation, date/time editing, restart persistence, keyboard and signed in-place upgrade before relying on records.

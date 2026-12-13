@@ -1,0 +1,47 @@
+name: Permanent signed APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require signing credentials
+        env:
+          KEYSTORE_B64: ${{ secrets.FW_SPEND_KEYSTORE_B64 }}
+          KEY_PASSWORD: ${{ secrets.FW_SPEND_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" && test -n "$KEY_PASSWORD" || { echo "Permanent signing secrets missing"; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/fw-spend.p12"
+          echo "FW_SPEND_KEYSTORE_PATH=$RUNNER_TEMP/fw-spend.p12" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build release
+        env:
+          FW_SPEND_KEY_PASSWORD: ${{ secrets.FW_SPEND_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Verify signature
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          cp app/build/outputs/apk/release/app-release.apk FW-Spend.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FW-Spend-signed
+          path: FW-Spend.apk
+          if-no-files-found: error
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/fw-spend.p12"
