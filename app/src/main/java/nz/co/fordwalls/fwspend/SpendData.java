@@ -24,9 +24,8 @@ final class SpendData {
     SpendData(MainActivity a){this.a=a;}
     static boolean handles(int r){return r==BACKUP||r==RESTORE||r==CSV;}
     void show(){
-        new AlertDialog.Builder(a).setTitle("Your data")
-          .setMessage("Backups contain spending and all plans. Files are not encrypted; save them somewhere private. CSV is for spreadsheets, not restoration.")
-          .setItems(new String[]{"Create full backup","Restore full backup","Export spending CSV"},(d,n)->pick(n==0?BACKUP:n==1?RESTORE:CSV))
+        new AlertDialog.Builder(a).setTitle("Your data — files are not encrypted")
+          .setItems(new String[]{"Create full backup","Restore full backup","Export spending CSV"},(d,n)->{int r=n==0?BACKUP:n==1?RESTORE:CSV;if(r==RESTORE)pick(r);else new AlertDialog.Builder(a).setTitle("Save to private storage").setMessage(r==BACKUP?"The backup contains all spending and plans. It is not encrypted.":"The CSV contains spending history and is not encrypted. It cannot be used to restore plans.").setNegativeButton("Cancel",null).setPositiveButton("Choose file",(x,w)->pick(r)).show();})
           .setNegativeButton("Cancel",null).show();
     }
     void pick(int r){
