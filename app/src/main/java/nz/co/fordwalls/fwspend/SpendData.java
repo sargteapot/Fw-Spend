@@ -18,7 +18,7 @@ import java.util.*;
 final class SpendData {
     static final int BACKUP=201, RESTORE=202, CSV=203;
     static final int MAX=16*1024*1024, ROW_LIMIT=100000;
-    static final String[] SPEND={"_id","cents","place","spent_at","category","what"};
+    static final String[] SPEND={"_id","cents","place","spent_at","category","what","fuel_source"};
     static final String[] PLANS={"_id","kind","name","cents","saved","due","repeat_mode","anchor","done"};
     final MainActivity a;
     SpendData(MainActivity a){this.a=a;}
@@ -51,8 +51,8 @@ final class SpendData {
     JSONObject snapshot()throws Exception{
         SQLiteDatabase db=a.store.getReadableDatabase();db.beginTransaction();
         try{
-            JSONObject result=new JSONObject().put("format","FW Spend").put("version",2).put("currency","NZD")
-              .put("createdAt",Instant.now().toString()).put("spend",rows(db,"spend",SPEND)).put("plans",rows(db,"plans",PLANS));
+            JSONObject result=new JSONObject().put("format","FW Spend").put("version",3).put("currency","NZD")
+              .put("createdAt",Instant.now().toString()).put("spend",rows(db,"spend",SPEND)).put("plans",rows(db,"plans",PLANS)).put("fuelSeen",rows(db,"fuel_seen",new String[]{"source_id"}));
             db.setTransactionSuccessful();return result;
         }finally{db.endTransaction();}
     }
@@ -69,12 +69,12 @@ final class SpendData {
         return arr;
     }
     byte[] csv()throws Exception{
-        StringBuilder b=new StringBuilder("Record ID,Amount NZD,Merchant,Date/time (UTC),Category,What\r\n");
+        StringBuilder b=new StringBuilder("Record ID,Amount NZD,Merchant,Date/time (UTC),Category,What,FW Fuel source ID\r\n");
         try(Cursor c=a.store.getReadableDatabase().query("spend",SPEND,null,null,null,null,"spent_at DESC, _id DESC")){
             while(c.moveToNext()){
                 b.append(c.getLong(0)).append(',').append(BigDecimal.valueOf(c.getLong(1),2).toPlainString()).append(',')
                  .append(ExportText.cell(c.getString(2))).append(',').append(Instant.ofEpochMilli(c.getLong(3))).append(',')
-                 .append(ExportText.cell(c.getString(4))).append(',').append(ExportText.cell(c.getString(5))).append("\r\n");
+                 .append(ExportText.cell(c.getString(4))).append(',').append(ExportText.cell(c.getString(5))).append(',').append(ExportText.cell(c.getString(6))).append("\r\n");
                 if(b.length()>MAX)throw new IOException("Too many records");
             }
         }
@@ -91,8 +91,8 @@ final class SpendData {
         return validate((JSONObject)obj);
     }
     static class Snapshot{
-        final List<ContentValues> spend,plans;
-        Snapshot(List<ContentValues>s,List<ContentValues>p){spend=s;plans=p;}
+        final List<ContentValues> spend,plans;final Set<String> seen;
+        Snapshot(List<ContentValues>s,List<ContentValues>p,Set<String> ids){spend=s;plans=p;seen=ids;}
     }
     static long number(JSONObject o,String key,long min,long max)throws Exception{
         Object v=o.get(key);
@@ -111,7 +111,7 @@ final class SpendData {
             long id=number(row,"_id",1,Long.MAX_VALUE-1);if(!ids.add(id))throw new IOException("Duplicate ID");cv.put("_id",id);
             cv.put("cents",number(row,"cents",1,Long.MAX_VALUE));
             if(!plan){
-                cv.put("place",str(row,"place",true));cv.put("category",str(row,"category",false));cv.put("what",version>=2?str(row,"what",false):"");
+                cv.put("place",str(row,"place",true));cv.put("category",str(row,"category",false));cv.put("what",version>=2?str(row,"what",false):"");String source=version>=3?str(row,"fuel_source",false):"";if(source.length()>100)throw new IOException("Invalid source ID");cv.put("fuel_source",source);
                 cv.put("spent_at",number(row,"spent_at",Long.MIN_VALUE,Long.MAX_VALUE));
             }else{
                 int kind=(int)number(row,"kind",0,2),repeat=(int)number(row,"repeat_mode",0,4);
@@ -127,20 +127,23 @@ final class SpendData {
     }
     static Snapshot validate(JSONObject obj)throws Exception{
         if(!"FW Spend".equals(obj.get("format"))||!"NZD".equals(obj.get("currency")))throw new IOException("Unsupported backup");
-        long version=number(obj,"version",1,2);return new Snapshot(validatedRows(obj.getJSONArray("spend"),false,version),validatedRows(obj.getJSONArray("plans"),true,version));
+        long version=number(obj,"version",1,3);List<ContentValues> spends=validatedRows(obj.getJSONArray("spend"),false,version);Set<String> seen=new HashSet<>(),linked=new HashSet<>();
+        if(version>=3){JSONArray ids=obj.getJSONArray("fuelSeen");if(ids.length()>ROW_LIMIT)throw new IOException("Too many source IDs");for(int i=0;i<ids.length();i++){String id=str(ids.getJSONObject(i),"source_id",true);if(id.length()>100||!seen.add(id))throw new IOException("Invalid source ID");}}
+        for(ContentValues cv:spends){String id=cv.getAsString("fuel_source");if(!id.isEmpty()&&(!linked.add(id)||!seen.contains(id)))throw new IOException("Invalid linked fuel record");}
+        return new Snapshot(spends,validatedRows(obj.getJSONArray("plans"),true,version),seen);
     }
     void confirm(Snapshot s){
         new AlertDialog.Builder(a).setTitle("Replace local spending and plans?")
-          .setMessage("This backup contains "+s.spend.size()+" spending records and "+s.plans.size()+" plans. Restoring replaces ALL existing spending, goals, wishlist and bills. Create a backup first if you need the existing records. This does not merge.")
+          .setMessage("This backup contains "+s.spend.size()+" spending records and "+s.plans.size()+" plans. Restoring replaces ALL existing spending, goals, wishlist and bills. Create a backup first if you need the existing records. This does not merge. Fuel sync will be paused; select vehicles again after restoration.")
           .setNegativeButton("Cancel",null).setPositiveButton("Replace all",(d,w)->restore(s)).show();
     }
     void restore(Snapshot s){
         try{
             SQLiteDatabase db=a.store.getWritableDatabase();db.beginTransaction();
             try{
-                db.delete("spend",null,null);db.delete("plans",null,null);
+                a.prefs.edit().remove(FuelLink.SELECTION).commit();db.delete("spend",null,null);db.delete("plans",null,null);db.delete("fuel_seen",null,null);
                 for(ContentValues cv:s.spend)db.insertOrThrow("spend",null,cv);
-                for(ContentValues cv:s.plans)db.insertOrThrow("plans",null,cv);
+                for(ContentValues cv:s.plans)db.insertOrThrow("plans",null,cv);for(String id:s.seen){ContentValues v=new ContentValues();v.put("source_id",id);db.insertOrThrow("fuel_seen",null,v);}
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
         }catch(Exception ex){message("Restore failed; existing records retained");return;}

@@ -79,7 +79,7 @@ jobs:
             echo "Release already exists; refusing overwrite."
             exit 1
           fi
-          gh release create "v$SPEND_VERSION" "$SPEND_ASSET" "$SPEND_ASSET.sha256" --target "$GITHUB_SHA" --title "FW Spend $SPEND_VERSION" --notes "Early signed preview: spending, receipt scanning, categories, statistics, goals, wishlist and recurring bills. Manual JSON backup/restore and CSV export. Device testing pending." --prerelease
+          gh release create "v$SPEND_VERSION" "$SPEND_ASSET" "$SPEND_ASSET.sha256" --target "$GITHUB_SHA" --title "FW Spend $SPEND_VERSION" --notes "FW dashboard and settings, purchase descriptions, preset categories, signed in-app updates, opt-in FW Fuel vehicle sync. Backup/CSV updated. Device testing pending." --prerelease
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/fw-spend.p12"

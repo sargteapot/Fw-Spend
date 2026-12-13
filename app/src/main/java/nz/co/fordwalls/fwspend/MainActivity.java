@@ -23,7 +23,7 @@ import java.io.File;
 
 public class MainActivity extends Activity {
     int BG=0xff101923,PANEL=0xff192b3d,INK=0xfff3f7fc,MUTED=0xffafc0d2,BLUE=0xff2466be,ACCENT=0xff86c2ff,EDGE=0xff36516d;
-    android.content.SharedPreferences prefs; TextView totalLabel,summary; SpendUpdater updater;
+    android.content.SharedPreferences prefs; TextView totalLabel,summary; SpendUpdater updater; FuelLink fuelLink;
     static final String[] PERIODS={"This month","This week","This year","All time"};
     final NumberFormat money=NumberFormat.getCurrencyInstance(new Locale("en","NZ"));
     final ArrayList<Entry> entries=new ArrayList<>();
@@ -36,9 +36,9 @@ public class MainActivity extends Activity {
         Entry(long i,long c,String p,long w,String cat,String desc){id=i;cents=c;place=p;when=w;category=cat;what=desc;}
     }
     static class Store extends SQLiteOpenHelper {
-        Store(Context c){super(c,"spend.db",null,4);}
-        public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE spend (_id INTEGER PRIMARY KEY AUTOINCREMENT, cents INTEGER NOT NULL CHECK(cents > 0), place TEXT NOT NULL, spent_at INTEGER NOT NULL, category TEXT NOT NULL DEFAULT '', what TEXT NOT NULL DEFAULT '')");Planner.createTable(d);}
-        public void onUpgrade(SQLiteDatabase d,int oldV,int newV){if(oldV<2)d.execSQL("ALTER TABLE spend ADD COLUMN category TEXT NOT NULL DEFAULT ''");if(oldV<3)Planner.createTable(d);if(oldV<4)d.execSQL("ALTER TABLE spend ADD COLUMN what TEXT NOT NULL DEFAULT ''");}
+        Store(Context c){super(c,"spend.db",null,5);}
+        public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE spend (_id INTEGER PRIMARY KEY AUTOINCREMENT, cents INTEGER NOT NULL CHECK(cents > 0), place TEXT NOT NULL, spent_at INTEGER NOT NULL, category TEXT NOT NULL DEFAULT '', what TEXT NOT NULL DEFAULT '', fuel_source TEXT NOT NULL DEFAULT '')");Planner.createTable(d);FuelLink.createTables(d);}
+        public void onUpgrade(SQLiteDatabase d,int oldV,int newV){if(oldV<2)d.execSQL("ALTER TABLE spend ADD COLUMN category TEXT NOT NULL DEFAULT ''");if(oldV<3)Planner.createTable(d);if(oldV<4)d.execSQL("ALTER TABLE spend ADD COLUMN what TEXT NOT NULL DEFAULT ''");if(oldV<5){d.execSQL("ALTER TABLE spend ADD COLUMN fuel_source TEXT NOT NULL DEFAULT ''");FuelLink.createTables(d);}}
     }
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
@@ -60,14 +60,14 @@ public class MainActivity extends Activity {
     void selectPeriod(){new AlertDialog.Builder(this).setTitle("Dashboard total").setSingleChoiceItems(PERIODS,period(),(d,n)->{prefs.edit().putInt("dashboardPeriod",n).apply();dashboard();d.dismiss();}).setNegativeButton("Cancel",null).show();}
     void settings(){LinearLayout body=column();body.setPadding(dp(18),dp(4),dp(18),dp(16));body.addView(bold("Appearance",16,ACCENT));Button theme=button("Theme · "+new String[]{"Falcon Blue","Mustang Red","Graphite"}[Math.max(0,Math.min(2,prefs.getInt("theme",0)))],false);wide(body,theme);Button periodButton=button("Dashboard period · "+PERIODS[period()],false);wide(body,periodButton);
         gap(body,16);body.addView(bold("Your data",16,ACCENT));body.addView(text("Spending and plans stay on this device. Exported files are not encrypted.",14,MUTED));Button backup=button("Backup, restore and CSV export",false);wide(body,backup);
-        gap(body,16);body.addView(bold("App updates",16,ACCENT));body.addView(text("Installed version "+BuildConfig.VERSION_NAME+" · Signed APK",14,MUTED));Button update=button("Check for updates",true);wide(body,update);gap(body,12);body.addView(text("FORD WALLS / SOFTWARE · FW SPEND",11,MUTED));
+        gap(body,16);body.addView(bold("FW integrations",16,ACCENT));body.addView(text(fuelLink.summary(),14,MUTED));Button fuel=button("FW Fuel · choose vehicles",false);wide(body,fuel);Button sync=button("Sync selected fuel now",false);wide(body,sync);gap(body,16);body.addView(bold("App updates",16,ACCENT));body.addView(text("Installed version "+BuildConfig.VERSION_NAME+" · Signed APK",14,MUTED));Button update=button("Check for updates",true);wide(body,update);gap(body,12);body.addView(text("FORD WALLS / SOFTWARE · FW SPEND",11,MUTED));
         ScrollView scroll=new ScrollView(this);scroll.addView(body);AlertDialog d=new AlertDialog.Builder(this).setTitle("Settings").setView(scroll).setPositiveButton("Done",null).create();d.show();
-        theme.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Choose FW theme").setSingleChoiceItems(new String[]{"Falcon Blue","Mustang Red","Graphite"},prefs.getInt("theme",0),(x,n)->{x.dismiss();d.dismiss();prefs.edit().putInt("theme",n).apply();recreate();}).setNegativeButton("Cancel",null).show());periodButton.setOnClickListener(v->{d.dismiss();selectPeriod();});backup.setOnClickListener(v->{d.dismiss();new SpendData(this).show();});update.setOnClickListener(v->{d.dismiss();updater.check();});
+        theme.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Choose FW theme").setSingleChoiceItems(new String[]{"Falcon Blue","Mustang Red","Graphite"},prefs.getInt("theme",0),(x,n)->{x.dismiss();d.dismiss();prefs.edit().putInt("theme",n).apply();recreate();}).setNegativeButton("Cancel",null).show());periodButton.setOnClickListener(v->{d.dismiss();selectPeriod();});backup.setOnClickListener(v->{d.dismiss();new SpendData(this).show();});update.setOnClickListener(v->{d.dismiss();updater.check();});fuel.setOnClickListener(v->{d.dismiss();fuelLink.choose();});sync.setOnClickListener(v->{d.dismiss();fuelLink.sync(true);});
     }
     String amount(long c){return money.format(BigDecimal.valueOf(c,2));}
     String date(long t){return DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(new Date(t));}
     @Override public void onCreate(Bundle b){
-        prefs=getSharedPreferences("fw_spend_settings",MODE_PRIVATE);int mode=Math.max(0,Math.min(2,prefs.getInt("theme",0)));setTheme(mode==1?R.style.AppTheme_Red:mode==2?R.style.AppTheme_Graphite:R.style.AppTheme);palette(mode);super.onCreate(b);store=new Store(this);updater=new SpendUpdater(this);if(b!=null && b.getString("receiptPath")!=null)receiptPhoto=new File(b.getString("receiptPath"));
+        prefs=getSharedPreferences("fw_spend_settings",MODE_PRIVATE);int mode=Math.max(0,Math.min(2,prefs.getInt("theme",0)));setTheme(mode==1?R.style.AppTheme_Red:mode==2?R.style.AppTheme_Graphite:R.style.AppTheme);palette(mode);super.onCreate(b);store=new Store(this);updater=new SpendUpdater(this);fuelLink=new FuelLink(this);if(b!=null && b.getString("receiptPath")!=null)receiptPhoto=new File(b.getString("receiptPath"));
         LinearLayout root=column();root.setBackground(surface(PANEL,BG,0,0));
         root.setPadding(dp(16),dp(12),dp(16),dp(12));
         if(android.os.Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener((v,i)->{
@@ -181,5 +181,6 @@ public class MainActivity extends Activity {
         public int getCount(){return entries.size();}public Object getItem(int p){return entries.get(p);}public long getItemId(int p){return entries.get(p).id;}public boolean hasStableIds(){return true;}
         public View getView(int pos,View old,ViewGroup parent){Entry e=entries.get(pos);LinearLayout row=new LinearLayout(MainActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(12),dp(14),dp(12));row.setBackground(surface(PANEL,BG,EDGE,16));LinearLayout left=column();left.addView(text(e.place,17,INK));if(!e.what.isEmpty())left.addView(text(e.what,14,INK));left.addView(text(date(e.when)+(e.category.isEmpty()?"":" · "+e.category),12,MUTED));row.addView(left,new LinearLayout.LayoutParams(0,-2,1));TextView value=text(amount(e.cents),18,ACCENT);value.setTypeface(null,Typeface.BOLD);value.setPadding(dp(8),0,0,0);row.addView(value);return row;}
     }
+    @Override protected void onResume(){super.onResume();if(fuelLink!=null)fuelLink.sync(false);}
     @Override protected void onDestroy(){if(store!=null)store.close();super.onDestroy();}
 }
