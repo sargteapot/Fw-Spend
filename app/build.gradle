@@ -2,6 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'nz.co.fordwalls.fwspend'
     compileSdk 35
+    buildFeatures { buildConfig true }
     defaultConfig {
         applicationId 'nz.co.fordwalls.fwspend'
         minSdk 26

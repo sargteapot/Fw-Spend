@@ -23,7 +23,7 @@ import java.io.File;
 
 public class MainActivity extends Activity {
     int BG=0xff101923,PANEL=0xff192b3d,INK=0xfff3f7fc,MUTED=0xffafc0d2,BLUE=0xff2466be,ACCENT=0xff86c2ff,EDGE=0xff36516d;
-    android.content.SharedPreferences prefs; TextView totalLabel,summary; boolean updating=false;
+    android.content.SharedPreferences prefs; TextView totalLabel,summary; SpendUpdater updater;
     static final String[] PERIODS={"This month","This week","This year","All time"};
     final NumberFormat money=NumberFormat.getCurrencyInstance(new Locale("en","NZ"));
     final ArrayList<Entry> entries=new ArrayList<>();
@@ -60,14 +60,14 @@ public class MainActivity extends Activity {
     void selectPeriod(){new AlertDialog.Builder(this).setTitle("Dashboard total").setSingleChoiceItems(PERIODS,period(),(d,n)->{prefs.edit().putInt("dashboardPeriod",n).apply();dashboard();d.dismiss();}).setNegativeButton("Cancel",null).show();}
     void settings(){LinearLayout body=column();body.setPadding(dp(18),dp(4),dp(18),dp(16));body.addView(bold("Appearance",16,ACCENT));Button theme=button("Theme · "+new String[]{"Falcon Blue","Mustang Red","Graphite"}[Math.max(0,Math.min(2,prefs.getInt("theme",0)))],false);wide(body,theme);Button periodButton=button("Dashboard period · "+PERIODS[period()],false);wide(body,periodButton);
         gap(body,16);body.addView(bold("Your data",16,ACCENT));body.addView(text("Spending and plans stay on this device. Exported files are not encrypted.",14,MUTED));Button backup=button("Backup, restore and CSV export",false);wide(body,backup);
-        gap(body,12);body.addView(text("FORD WALLS / SOFTWARE · FW SPEND",11,MUTED));
+        gap(body,16);body.addView(bold("App updates",16,ACCENT));body.addView(text("Installed version "+BuildConfig.VERSION_NAME+" · Signed APK",14,MUTED));Button update=button("Check for updates",true);wide(body,update);gap(body,12);body.addView(text("FORD WALLS / SOFTWARE · FW SPEND",11,MUTED));
         ScrollView scroll=new ScrollView(this);scroll.addView(body);AlertDialog d=new AlertDialog.Builder(this).setTitle("Settings").setView(scroll).setPositiveButton("Done",null).create();d.show();
-        theme.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Choose FW theme").setSingleChoiceItems(new String[]{"Falcon Blue","Mustang Red","Graphite"},prefs.getInt("theme",0),(x,n)->{x.dismiss();d.dismiss();prefs.edit().putInt("theme",n).apply();recreate();}).setNegativeButton("Cancel",null).show());periodButton.setOnClickListener(v->{d.dismiss();selectPeriod();});backup.setOnClickListener(v->{d.dismiss();new SpendData(this).show();});
+        theme.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Choose FW theme").setSingleChoiceItems(new String[]{"Falcon Blue","Mustang Red","Graphite"},prefs.getInt("theme",0),(x,n)->{x.dismiss();d.dismiss();prefs.edit().putInt("theme",n).apply();recreate();}).setNegativeButton("Cancel",null).show());periodButton.setOnClickListener(v->{d.dismiss();selectPeriod();});backup.setOnClickListener(v->{d.dismiss();new SpendData(this).show();});update.setOnClickListener(v->{d.dismiss();updater.check();});
     }
     String amount(long c){return money.format(BigDecimal.valueOf(c,2));}
     String date(long t){return DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(new Date(t));}
     @Override public void onCreate(Bundle b){
-        prefs=getSharedPreferences("fw_spend_settings",MODE_PRIVATE);int mode=Math.max(0,Math.min(2,prefs.getInt("theme",0)));setTheme(mode==1?R.style.AppTheme_Red:mode==2?R.style.AppTheme_Graphite:R.style.AppTheme);palette(mode);super.onCreate(b);store=new Store(this);if(b!=null && b.getString("receiptPath")!=null)receiptPhoto=new File(b.getString("receiptPath"));
+        prefs=getSharedPreferences("fw_spend_settings",MODE_PRIVATE);int mode=Math.max(0,Math.min(2,prefs.getInt("theme",0)));setTheme(mode==1?R.style.AppTheme_Red:mode==2?R.style.AppTheme_Graphite:R.style.AppTheme);palette(mode);super.onCreate(b);store=new Store(this);updater=new SpendUpdater(this);if(b!=null && b.getString("receiptPath")!=null)receiptPhoto=new File(b.getString("receiptPath"));
         LinearLayout root=column();root.setBackground(surface(PANEL,BG,0,0));
         root.setPadding(dp(16),dp(12),dp(16),dp(12));
         if(android.os.Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener((v,i)->{
@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
     }
     void clearPhoto(){if(receiptPhoto!=null){receiptPhoto.delete();receiptPhoto=null;}}
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(SpendData.handles(request)){if(result==RESULT_OK&&data!=null&&data.getData()!=null)new SpendData(this).handle(request,data.getData());return;}if(request!=CAMERA&&request!=GALLERY)return;
+        super.onActivityResult(request,result,data);if(request==SpendUpdater.PERMISSION){updater.permissionResult();return;}if(SpendData.handles(request)){if(result==RESULT_OK&&data!=null&&data.getData()!=null)new SpendData(this).handle(request,data.getData());return;}if(request!=CAMERA&&request!=GALLERY)return;
         if(result!=RESULT_OK){clearPhoto();return;}
         Uri uri=request==CAMERA&&receiptPhoto!=null?Uri.fromFile(receiptPhoto):data==null?null:data.getData();
         if(uri==null){clearPhoto();return;}
