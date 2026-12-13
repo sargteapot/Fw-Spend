@@ -26,17 +26,17 @@ public class MainActivity extends Activity {
     final NumberFormat money=NumberFormat.getCurrencyInstance(new Locale("en","NZ"));
     final ArrayList<Entry> entries=new ArrayList<>();
     Store store; TextView total; History adapter;
-    static final String[] CATEGORIES={"Groceries","Fuel","Eating out","Shopping","Bills","Vehicle","Health","Entertainment","Travel","Other"};
+    static final String[] CATEGORIES={"Fuel","Food","Groceries","Maintenance","Vehicle","Eating out","Shopping","Bills","Rent / housing","Utilities","Insurance","Health","Entertainment","Travel","Work","Subscriptions","Gifts","Other"};
     static final int CAMERA=101,GALLERY=102;
     File receiptPhoto; boolean scanning=false;
     static class Entry {
-        final long id,cents,when; final String place,category;
-        Entry(long i,long c,String p,long w,String cat){id=i;cents=c;place=p;when=w;category=cat;}
+        final long id,cents,when; final String place,category,what;
+        Entry(long i,long c,String p,long w,String cat,String desc){id=i;cents=c;place=p;when=w;category=cat;what=desc;}
     }
     static class Store extends SQLiteOpenHelper {
-        Store(Context c){super(c,"spend.db",null,3);}
-        public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE spend (_id INTEGER PRIMARY KEY AUTOINCREMENT, cents INTEGER NOT NULL CHECK(cents > 0), place TEXT NOT NULL, spent_at INTEGER NOT NULL, category TEXT NOT NULL DEFAULT '')");Planner.createTable(d);}
-        public void onUpgrade(SQLiteDatabase d,int oldV,int newV){if(oldV<2)d.execSQL("ALTER TABLE spend ADD COLUMN category TEXT NOT NULL DEFAULT ''");if(oldV<3)Planner.createTable(d);}
+        Store(Context c){super(c,"spend.db",null,4);}
+        public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE spend (_id INTEGER PRIMARY KEY AUTOINCREMENT, cents INTEGER NOT NULL CHECK(cents > 0), place TEXT NOT NULL, spent_at INTEGER NOT NULL, category TEXT NOT NULL DEFAULT '', what TEXT NOT NULL DEFAULT '')");Planner.createTable(d);}
+        public void onUpgrade(SQLiteDatabase d,int oldV,int newV){if(oldV<2)d.execSQL("ALTER TABLE spend ADD COLUMN category TEXT NOT NULL DEFAULT ''");if(oldV<3)Planner.createTable(d);if(oldV<4)d.execSQL("ALTER TABLE spend ADD COLUMN what TEXT NOT NULL DEFAULT ''");}
     }
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
@@ -67,8 +67,8 @@ public class MainActivity extends Activity {
     }
     void refresh(){
         entries.clear();BigDecimal sum=BigDecimal.ZERO;
-        try(Cursor c=store.getReadableDatabase().query("spend",new String[]{"_id","cents","place","spent_at","category"},null,null,null,null,"spent_at DESC, _id DESC")){
-            while(c.moveToNext()){Entry e=new Entry(c.getLong(0),c.getLong(1),c.getString(2),c.getLong(3),c.getString(4));entries.add(e);sum=sum.add(BigDecimal.valueOf(e.cents,2));}
+        try(Cursor c=store.getReadableDatabase().query("spend",new String[]{"_id","cents","place","spent_at","category","what"},null,null,null,null,"spent_at DESC, _id DESC")){
+            while(c.moveToNext()){Entry e=new Entry(c.getLong(0),c.getLong(1),c.getString(2),c.getLong(3),c.getString(4),c.getString(5));entries.add(e);sum=sum.add(BigDecimal.valueOf(e.cents,2));}
         }total.setText(money.format(sum));adapter.notifyDataSetChanged();
     }
     void edit(Entry e){edit(e,null);}
@@ -76,10 +76,11 @@ public class MainActivity extends Activity {
         LinearLayout form=column();form.setPadding(dp(22),dp(4),dp(22),dp(8));
         EditText cost=new EditText(this);cost.setHint("Amount paid (NZD)");cost.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);cost.setSingleLine(true);form.addView(cost);
         EditText place=new EditText(this);place.setHint("Where");place.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);place.setSingleLine(true);form.addView(place);
+        EditText what=new EditText(this);what.setHint("What was purchased? (optional)");what.setSingleLine(true);what.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);form.addView(what);
         AutoCompleteTextView category=new AutoCompleteTextView(this);category.setHint("Category (optional)");category.setSingleLine(true);category.setThreshold(1);
         TreeSet<String> cats=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);cats.addAll(Arrays.asList(CATEGORIES));for(Entry item:entries)if(!item.category.isEmpty())cats.add(item.category);
-        category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,new ArrayList<>(cats)));form.addView(category);category.setOnClickListener(v->category.showDropDown());
-        Calendar time=Calendar.getInstance();if(e!=null){cost.setText(BigDecimal.valueOf(e.cents,2).toPlainString());place.setText(e.place);time.setTimeInMillis(e.when);category.setText(e.category,false);}
+        category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,new ArrayList<>(cats)));LinearLayout catRow=new LinearLayout(this);catRow.addView(category,new LinearLayout.LayoutParams(0,-2,1));Button choose=new Button(this);choose.setText("Choose");choose.setAllCaps(false);catRow.addView(choose);form.addView(catRow);choose.setOnClickListener(v->{String[] options=cats.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Choose category").setItems(options,(x,n)->category.setText(options[n],false)).setNeutralButton("Clear",(x,n)->category.setText("",false)).setNegativeButton("Cancel",null).show();});category.setOnClickListener(v->category.showDropDown());
+        Calendar time=Calendar.getInstance();if(e!=null){cost.setText(BigDecimal.valueOf(e.cents,2).toPlainString());place.setText(e.place);what.setText(e.what);time.setTimeInMillis(e.when);category.setText(e.category,false);}
         if(receipt!=null){if(receipt.amount!=null)cost.setText(receipt.amount);if(receipt.merchant!=null)place.setText(receipt.merchant);
             if(receipt.date!=null)time.set(receipt.date.getYear(),receipt.date.getMonthValue()-1,receipt.date.getDayOfMonth());
             if(receipt.time!=null){time.set(Calendar.HOUR_OF_DAY,receipt.time.getHour());time.set(Calendar.MINUTE,receipt.time.getMinute());}
@@ -97,7 +98,7 @@ public class MainActivity extends Activity {
             try{if(!raw.matches("[0-9]+(\\.[0-9]{1,2})?|\\.[0-9]{1,2}"))throw new NumberFormatException();cents=new BigDecimal(raw).movePointRight(2).longValueExact();if(cents<=0)throw new NumberFormatException();}
             catch(ArithmeticException|NumberFormatException ex){cost.setError("Enter a positive amount with up to two decimal places");return;}
             String where=place.getText().toString().trim();if(where.isEmpty()){place.setError("Enter where you spent it");return;}
-            ContentValues values=new ContentValues();values.put("cents",cents);values.put("place",where);values.put("spent_at",time.getTimeInMillis());values.put("category",category.getText().toString().trim());
+            ContentValues values=new ContentValues();values.put("cents",cents);values.put("place",where);values.put("spent_at",time.getTimeInMillis());values.put("category",category.getText().toString().trim());values.put("what",what.getText().toString().trim());
             try{SQLiteDatabase db=store.getWritableDatabase();if(e==null)db.insertOrThrow("spend",null,values);else if(db.update("spend",values,"_id=?",new String[]{Long.toString(e.id)})!=1)throw new android.database.SQLException("Entry missing");}
             catch(android.database.SQLException ex){Toast.makeText(this,"Could not save expenditure",Toast.LENGTH_LONG).show();return;}dialog.dismiss();refresh();
         });
@@ -158,7 +159,7 @@ public class MainActivity extends Activity {
     }
     class History extends BaseAdapter {
         public int getCount(){return entries.size();}public Object getItem(int p){return entries.get(p);}public long getItemId(int p){return entries.get(p).id;}public boolean hasStableIds(){return true;}
-        public View getView(int pos,View old,ViewGroup parent){Entry e=entries.get(pos);LinearLayout row=new LinearLayout(MainActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(12),dp(14),dp(12));row.setBackground(bg(PANEL));LinearLayout left=column();left.addView(text(e.place,17,INK));left.addView(text(date(e.when)+(e.category.isEmpty()?"":" · "+e.category),12,MUTED));row.addView(left,new LinearLayout.LayoutParams(0,-2,1));TextView value=text(amount(e.cents),18,INK);value.setTypeface(null,Typeface.BOLD);value.setPadding(dp(8),0,0,0);row.addView(value);return row;}
+        public View getView(int pos,View old,ViewGroup parent){Entry e=entries.get(pos);LinearLayout row=new LinearLayout(MainActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(12),dp(14),dp(12));row.setBackground(bg(PANEL));LinearLayout left=column();left.addView(text(e.place,17,INK));if(!e.what.isEmpty())left.addView(text(e.what,14,INK));left.addView(text(date(e.when)+(e.category.isEmpty()?"":" · "+e.category),12,MUTED));row.addView(left,new LinearLayout.LayoutParams(0,-2,1));TextView value=text(amount(e.cents),18,INK);value.setTypeface(null,Typeface.BOLD);value.setPadding(dp(8),0,0,0);row.addView(value);return row;}
     }
     @Override protected void onDestroy(){if(store!=null)store.close();super.onDestroy();}
 }

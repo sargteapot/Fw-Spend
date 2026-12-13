@@ -18,7 +18,7 @@ import java.util.*;
 final class SpendData {
     static final int BACKUP=201, RESTORE=202, CSV=203;
     static final int MAX=16*1024*1024, ROW_LIMIT=100000;
-    static final String[] SPEND={"_id","cents","place","spent_at","category"};
+    static final String[] SPEND={"_id","cents","place","spent_at","category","what"};
     static final String[] PLANS={"_id","kind","name","cents","saved","due","repeat_mode","anchor","done"};
     final MainActivity a;
     SpendData(MainActivity a){this.a=a;}
@@ -51,7 +51,7 @@ final class SpendData {
     JSONObject snapshot()throws Exception{
         SQLiteDatabase db=a.store.getReadableDatabase();db.beginTransaction();
         try{
-            JSONObject result=new JSONObject().put("format","FW Spend").put("version",1).put("currency","NZD")
+            JSONObject result=new JSONObject().put("format","FW Spend").put("version",2).put("currency","NZD")
               .put("createdAt",Instant.now().toString()).put("spend",rows(db,"spend",SPEND)).put("plans",rows(db,"plans",PLANS));
             db.setTransactionSuccessful();return result;
         }finally{db.endTransaction();}
@@ -69,12 +69,12 @@ final class SpendData {
         return arr;
     }
     byte[] csv()throws Exception{
-        StringBuilder b=new StringBuilder("Record ID,Amount NZD,Merchant,Date/time (UTC),Category\r\n");
+        StringBuilder b=new StringBuilder("Record ID,Amount NZD,Merchant,Date/time (UTC),Category,What\r\n");
         try(Cursor c=a.store.getReadableDatabase().query("spend",SPEND,null,null,null,null,"spent_at DESC, _id DESC")){
             while(c.moveToNext()){
                 b.append(c.getLong(0)).append(',').append(BigDecimal.valueOf(c.getLong(1),2).toPlainString()).append(',')
                  .append(ExportText.cell(c.getString(2))).append(',').append(Instant.ofEpochMilli(c.getLong(3))).append(',')
-                 .append(ExportText.cell(c.getString(4))).append("\r\n");
+                 .append(ExportText.cell(c.getString(4))).append(',').append(ExportText.cell(c.getString(5))).append("\r\n");
                 if(b.length()>MAX)throw new IOException("Too many records");
             }
         }
@@ -103,7 +103,7 @@ final class SpendData {
         Object v=o.get(key);if(!(v instanceof String))throw new IOException("Expected string");
         String s=(String)v;if((required&&s.trim().isEmpty())||s.length()>100000||s.indexOf(0)>=0)throw new IOException("Invalid text");return s;
     }
-    static List<ContentValues> validatedRows(JSONArray arr,boolean plan)throws Exception{
+    static List<ContentValues> validatedRows(JSONArray arr,boolean plan,long version)throws Exception{
         if(arr.length()>ROW_LIMIT)throw new IOException("Too many records");
         List<ContentValues> list=new ArrayList<>();Set<Long> ids=new HashSet<>();
         for(int i=0;i<arr.length();i++){
@@ -111,7 +111,7 @@ final class SpendData {
             long id=number(row,"_id",1,Long.MAX_VALUE-1);if(!ids.add(id))throw new IOException("Duplicate ID");cv.put("_id",id);
             cv.put("cents",number(row,"cents",1,Long.MAX_VALUE));
             if(!plan){
-                cv.put("place",str(row,"place",true));cv.put("category",str(row,"category",false));
+                cv.put("place",str(row,"place",true));cv.put("category",str(row,"category",false));cv.put("what",version>=2?str(row,"what",false):"");
                 cv.put("spent_at",number(row,"spent_at",Long.MIN_VALUE,Long.MAX_VALUE));
             }else{
                 int kind=(int)number(row,"kind",0,2),repeat=(int)number(row,"repeat_mode",0,4);
@@ -126,8 +126,8 @@ final class SpendData {
         return list;
     }
     static Snapshot validate(JSONObject obj)throws Exception{
-        if(!"FW Spend".equals(obj.get("format"))||!"NZD".equals(obj.get("currency"))||number(obj,"version",1,1)!=1)throw new IOException("Unsupported backup");
-        return new Snapshot(validatedRows(obj.getJSONArray("spend"),false),validatedRows(obj.getJSONArray("plans"),true));
+        if(!"FW Spend".equals(obj.get("format"))||!"NZD".equals(obj.get("currency")))throw new IOException("Unsupported backup");
+        long version=number(obj,"version",1,2);return new Snapshot(validatedRows(obj.getJSONArray("spend"),false,version),validatedRows(obj.getJSONArray("plans"),true,version));
     }
     void confirm(Snapshot s){
         new AlertDialog.Builder(a).setTitle("Replace local spending and plans?")

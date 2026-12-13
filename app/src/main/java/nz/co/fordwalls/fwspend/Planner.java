@@ -108,7 +108,7 @@ final class Planner {
         form.addView(a.text("Confirm the actual amount paid. This adds one entry to spending history.",14,a.MUTED));
         EditText paid=field(form,"Actual amount paid (NZD)",raw(item.cents),true);
         EditText merchant=field(form,"Where / payee",item.name,false);
-        EditText cat=field(form,"Category",item.kind==2?"Bills":"Shopping",false);
+        EditText what=field(form,"What (optional)",item.name,false);EditText cat=field(form,"Category",item.kind==2?"Bills":"Shopping",false);Button choose=button("Choose category");form.addView(choose);choose.setOnClickListener(v->{TreeSet<String> cats=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);cats.addAll(Arrays.asList(MainActivity.CATEGORIES));for(MainActivity.Entry e:a.entries)if(!e.category.isEmpty())cats.add(e.category);String[] options=cats.toArray(new String[0]);new AlertDialog.Builder(a).setTitle("Choose category").setItems(options,(x,n)->cat.setText(options[n])).setNegativeButton("Cancel",null).show();});
         Calendar time=Calendar.getInstance();Button date=button(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(LocalDate.now()));form.addView(date);
         date.setOnClickListener(v->new DatePickerDialog(a,(p,y,m,day)->{time.set(y,m,day);date.setText(displayDate(LocalDate.of(y,m+1,day).toString()));},time.get(Calendar.YEAR),time.get(Calendar.MONTH),time.get(Calendar.DAY_OF_MONTH)).show());
         AlertDialog d=new AlertDialog.Builder(a).setTitle(item.kind==2?"Record payment":"Record purchase").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Confirm",null).create();d.show();
@@ -118,7 +118,7 @@ final class Planner {
             try{
                 ContentValues change=new ContentValues();if(item.kind==2&&item.repeat>0)change.put("due",nextDue(LocalDate.parse(item.due),item.repeat,item.anchor).toString());else change.put("done",1);
                 if(db.update("plans",change,"_id=? AND done=0 AND due=?",new String[]{Long.toString(item.id),item.due})!=1)throw new android.database.SQLException("Already recorded");
-                ContentValues entry=new ContentValues();entry.put("cents",amount);entry.put("place",where);entry.put("category",cat.getText().toString().trim());entry.put("spent_at",time.getTimeInMillis());db.insertOrThrow("spend",null,entry);
+                ContentValues entry=new ContentValues();entry.put("cents",amount);entry.put("place",where);entry.put("category",cat.getText().toString().trim());entry.put("what",what.getText().toString().trim());entry.put("spent_at",time.getTimeInMillis());db.insertOrThrow("spend",null,entry);
                 db.setTransactionSuccessful();ok=true;
             }catch(RuntimeException ex){Toast.makeText(a,"Payment could not be recorded",Toast.LENGTH_LONG).show();}finally{db.endTransaction();}
             if(ok){d.dismiss();a.refresh();render();}
