@@ -4,3 +4,5 @@ Simple offline Android expenditure tracker: final NZD amount, merchant, date/tim
 JDK 17, SDK 35, Gradle 8.9. Package nz.co.fordwalls.fwspend. Permanent signed workflow requires FW_SPEND_KEYSTORE_B64 and FW_SPEND_KEY_PASSWORD, PKCS12 alias fw-spend. Keep original key/password securely backed up. Never commit credentials. No export/backup yet; uninstall clears records. Build and device tests pending.
 
 Planning: savings goals with manual saved balances and optional target dates; wishlist estimated prices; upcoming and overdue bills, once or recurring weekly/fortnightly/monthly/yearly. Plans are not expenditure. Confirm actual purchase/payment to atomically record it in history; recurring bills advance one occurrence. No notifications, bank connection or automatic payments.
+
+Official logo included. Signed builds publish versioned alpha APKs and checksums when verification succeeds. FW Hub distribution requires independent catalogue verification.
