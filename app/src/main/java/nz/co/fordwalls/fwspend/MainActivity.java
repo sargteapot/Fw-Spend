@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         ImageButton gear=new ImageButton(this);gear.setImageResource(R.drawable.ic_settings);gear.setColorFilter(ACCENT);gear.setContentDescription("Settings");gear.setBackground(surface(PANEL,BG,EDGE,14));gear.setPadding(dp(11),dp(11),dp(11),dp(11));mast.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));gear.setOnClickListener(v->settings());root.addView(mast);
         LinearLayout panel=column();panel.setPadding(dp(18),dp(14),dp(18),dp(14));panel.setBackground(surface(PANEL,BG,EDGE,22));totalLabel=bold("",13,ACCENT);panel.addView(totalLabel);total=bold("",34,INK);panel.addView(total);summary=text("",12,MUTED);panel.addView(summary);
         panel.setOnClickListener(v->selectPeriod());LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.topMargin=dp(14);pp.bottomMargin=dp(12);root.addView(panel,pp);
-        Button add=button("+ Add expenditure",true);add.setTextSize(17);root.addView(add,new LinearLayout.LayoutParams(-1,dp(54)));add.setOnClickListener(v->edit(null));
+        LinearLayout addRow=new LinearLayout(this);Button add=button("+ Add expenditure",true),quick=button("Quick add",false);add.setTextSize(17);addRow.addView(add,new LinearLayout.LayoutParams(0,dp(54),2));weight(addRow,quick);root.addView(addRow);add.setOnClickListener(v->edit(null));quick.setOnClickListener(v->new QuickEntry(this).show());
         LinearLayout actions=new LinearLayout(this);Button scan=button("Scan receipt",false),stats=button("Stats",false),plan=button("Plan",false);weight(actions,scan);weight(actions,stats);weight(actions,plan);wide(root,actions);
         plan.setOnClickListener(v->new Planner(this).show());scan.setOnClickListener(v->chooseReceipt());stats.setOnClickListener(v->showStats());TextView h=bold("Spending history",18,INK);h.setPadding(0,dp(18),0,dp(8));root.addView(h);
         FrameLayout frame=new FrameLayout(this);ListView list=new ListView(this);list.setDivider(new android.graphics.drawable.ColorDrawable(BG));list.setDividerHeight(dp(6));adapter=new History();list.setAdapter(adapter);list.setOnItemClickListener((p,v,pos,id)->edit(entries.get(pos)));frame.addView(list,new FrameLayout.LayoutParams(-1,-1));
@@ -92,20 +92,24 @@ public class MainActivity extends Activity {
         }dashboard();adapter.notifyDataSetChanged();
     }
     void edit(Entry e){edit(e,null);}
-    void edit(Entry e,ReceiptParser.Result receipt){
+    void edit(Entry e,ReceiptParser.Result receipt){edit(e,receipt,null);}
+    void edit(Entry e,ReceiptParser.Result receipt,QuickEntry.Template template){
         LinearLayout form=column();form.setPadding(dp(22),dp(4),dp(22),dp(8));
         EditText cost=new EditText(this);cost.setHint("0.00");cost.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);cost.setSingleLine(true);field(cost);cost.setTextSize(25);label(form,"AMOUNT PAID · NZD",cost);
-        EditText place=new EditText(this);place.setHint("Merchant or place");place.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);place.setSingleLine(true);field(place);label(form,"WHERE",place);
+        AutoCompleteTextView place=new AutoCompleteTextView(this);place.setThreshold(1);place.setHint("Merchant or place");TreeSet<String> merchants=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);for(Entry item:entries)merchants.add(item.place);place.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,new ArrayList<>(merchants)));place.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);place.setSingleLine(true);field(place);label(form,"WHERE",place);
         EditText what=new EditText(this);what.setHint("e.g. Lunch, diesel, phone charger");what.setSingleLine(true);what.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);field(what);label(form,"WHAT · OPTIONAL",what);
         AutoCompleteTextView category=new AutoCompleteTextView(this);category.setHint("Category (optional)");category.setSingleLine(true);category.setThreshold(1);
         TreeSet<String> cats=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);cats.addAll(Arrays.asList(CATEGORIES));for(Entry item:entries)if(!item.category.isEmpty())cats.add(item.category);
         category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,new ArrayList<>(cats)));LinearLayout catRow=new LinearLayout(this);catRow.addView(category,new LinearLayout.LayoutParams(0,-2,1));Button choose=new Button(this);choose.setText("Choose");choose.setAllCaps(false);catRow.addView(choose);field(category);styleButton(choose,false);label(form,"CATEGORY · OPTIONAL",catRow);choose.setOnClickListener(v->{String[] options=cats.toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Choose category").setItems(options,(x,n)->category.setText(options[n],false)).setNeutralButton("Clear",(x,n)->category.setText("",false)).setNegativeButton("Cancel",null).show();});category.setOnClickListener(v->category.showDropDown());
-        Calendar time=Calendar.getInstance();if(e!=null){cost.setText(BigDecimal.valueOf(e.cents,2).toPlainString());place.setText(e.place);what.setText(e.what);time.setTimeInMillis(e.when);category.setText(e.category,false);}
+        place.setOnItemClickListener((parent,view,pos,id)->{if(category.getText().toString().trim().isEmpty()){String suggested=QuickEntry.categoryFor(entries,place.getText().toString());if(!suggested.isEmpty())category.setText(suggested,false);}});
+        Calendar time=Calendar.getInstance();if(template!=null&&e==null&&receipt==null){place.setText(template.place,false);what.setText(template.what);category.setText(template.category,false);if(template.cents>0)cost.setText(BigDecimal.valueOf(template.cents,2).toPlainString());form.addView(text("Quick entry · check the amount before saving.",13,MUTED),0);}if(e!=null){cost.setText(BigDecimal.valueOf(e.cents,2).toPlainString());place.setText(e.place);what.setText(e.what);time.setTimeInMillis(e.when);category.setText(e.category,false);}
         if(receipt!=null){if(receipt.amount!=null)cost.setText(receipt.amount);if(receipt.merchant!=null)place.setText(receipt.merchant);
             if(receipt.date!=null)time.set(receipt.date.getYear(),receipt.date.getMonthValue()-1,receipt.date.getDayOfMonth());
             if(receipt.time!=null){time.set(Calendar.HOUR_OF_DAY,receipt.time.getHour());time.set(Calendar.MINUTE,receipt.time.getMinute());}
+            if(receipt.merchant!=null&&category.getText().toString().isEmpty())category.setText(QuickEntry.categoryFor(entries,receipt.merchant),false);
             form.addView(text("Check all receipt details. Missing date or time defaults to now.",13,MUTED),0);
         }
+        if(e!=null){Button favourite=button("Save as quick-entry favourite",false);wide(form,favourite);favourite.setOnClickListener(v->new QuickEntry(this).pin(new QuickEntry.Template(e.place,e.what,e.category,e.cents)));}
         Button day=button("",false),clock=button("",false);LinearLayout timing=new LinearLayout(this);weight(timing,day);weight(timing,clock);label(form,"DATE AND TIME",timing);
         Runnable labels=()->{day.setText(DateFormat.getDateInstance(DateFormat.MEDIUM).format(time.getTime()));clock.setText(DateFormat.getTimeInstance(DateFormat.SHORT).format(time.getTime()));};labels.run();
         day.setOnClickListener(v->new DatePickerDialog(this,(p,y,m,d)->{time.set(y,m,d);labels.run();},time.get(Calendar.YEAR),time.get(Calendar.MONTH),time.get(Calendar.DAY_OF_MONTH)).show());
@@ -158,7 +162,7 @@ public class MainActivity extends Activity {
     void showStats(){
         LinearLayout body=column();body.setPadding(dp(20),dp(8),dp(20),dp(12));
         Spinner period=new Spinner(this);period.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,PERIODS));body.addView(period);period.setSelection(period());
-        LinearLayout content=column();body.addView(content);
+        Button trends=button("Spending trend graphs",false);wide(body,trends);trends.setOnClickListener(v->new SpendTrends(this).show());LinearLayout content=column();body.addView(content);
         period.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             public void onNothingSelected(AdapterView<?> p){}
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){
@@ -167,7 +171,7 @@ public class MainActivity extends Activity {
                 long start=pos==3?Long.MIN_VALUE:from.getTimeInMillis();long now=System.currentTimeMillis();
                 BigDecimal sum=BigDecimal.ZERO;int count=0;Map<String,BigDecimal> totals=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
                 for(Entry e:entries){if(e.when<start||(pos!=3&&e.when>now))continue;BigDecimal a=BigDecimal.valueOf(e.cents,2);sum=sum.add(a);count++;totals.merge(e.category.isEmpty()?"Uncategorised":e.category,a,BigDecimal::add);}
-                content.removeAllViews();content.addView(text("Total spent",14,MUTED));content.addView(text(money.format(sum),30,INK));content.addView(text(count+" transactions",14,MUTED));content.addView(text("By category",20,INK));
+                content.removeAllViews();content.addView(text("Total spent",14,MUTED));content.addView(text(money.format(sum),30,INK));content.addView(text(count+" transactions",14,MUTED));new SpendTrends(MainActivity.this).comparison(content,pos,java.time.Instant.ofEpochMilli(now));content.addView(text("By category",20,INK));
                 List<Map.Entry<String,BigDecimal>> sorted=new ArrayList<>(totals.entrySet());sorted.sort((a,b)->b.getValue().compareTo(a.getValue()));
                 if(sorted.isEmpty())content.addView(text("No spending in this period.",15,MUTED));
                 for(Map.Entry<String,BigDecimal> item:sorted){LinearLayout row=new LinearLayout(MainActivity.this);row.setPadding(0,dp(10),0,0);row.addView(text(item.getKey(),16,INK),new LinearLayout.LayoutParams(0,-2,1));row.addView(text(money.format(item.getValue()),16,INK));content.addView(row);

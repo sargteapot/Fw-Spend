@@ -8,3 +8,6 @@ Planning: savings goals with manual saved balances and optional target dates; wi
 Official logo included. Signed builds publish versioned alpha APKs and checksums when verification succeeds. FW Hub distribution requires independent catalogue verification.
 
 FW interface: Falcon Blue, Mustang Red and Graphite, persistent dashboard period, settings, signed in-app updates via the FW Hub catalogue. Optional local FW Fuel integration: choose personal vehicles; new fills only by default or explicitly import earlier history. Original source IDs prevent repeat imports (including after deletion/backup). Same-day same-amount manual entries are conservatively skipped. No fuel write access, cloud sync, or automatic installation. Requires FW Fuel 0.26-alpha or newer. Imported expenses are a local snapshot, not a bidirectional ledger.
+
+## v0.8-alpha
+Daily, weekly, monthly and yearly spending graphs, exact period totals and previous complete period comparison; bill calendar through a chosen payday/date with overdue amounts and projected recurring dates kept separate; quick entry from recent purchases and explicitly saved favourites, merchant suggestions and optional category suggestions. All quick entries require confirmation. Favourites are device preferences, not yet included in data backup. No new database schema, permissions or automatic payments.

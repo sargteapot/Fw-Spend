@@ -5,7 +5,7 @@
   "name": "FW Spend",
   "packageName": "nz.co.fordwalls.fwspend",
   "status": "experimental",
-  "description": "Offline personal expenditure tracker. Record final NZD amount, merchant, what was purchased, date and category. Receipt scanning, stats, goals, wishlist, bills, backup/restore, CSV, FW themes and signed in-app updates. Optional personal-vehicle FW Fuel sync; work vehicles excluded unless selected. No bank access or cloud sync.",
+  "description": "Offline personal expenditure tracker. Record final NZD amount, merchant, what was purchased, date and category. Receipt scanning, stats, goals, wishlist, bills, backup/restore, CSV, FW themes and signed in-app updates. Optional personal-vehicle FW Fuel sync; work vehicles excluded unless selected. No bank access or cloud sync. Spending trend graphs, bill calendar with payday forecast, quick entry and favourites.",
   "certificateSha256": "c094cc070cd8222a63366e04a79a9ab441224213f7f82cf0b6a6451639276a27",
   "iconPath": "assets/spend.webp"
 }

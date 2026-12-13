@@ -36,7 +36,7 @@ final class Planner {
     String displayDate(String iso){return LocalDate.parse(iso).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM));}
     void show(){
         LinearLayout root=a.column();root.setPadding(a.dp(14),a.dp(4),a.dp(14),a.dp(12));
-        Spinner choice=new Spinner(a);choice.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,LABELS));root.addView(choice);
+        Spinner choice=new Spinner(a);choice.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,LABELS));root.addView(choice);Button calendar=button("Bill calendar / payday forecast");a.wide(root,calendar);calendar.setOnClickListener(v->new BillCalendar(a).show());
         Button add=button("+ Add");root.addView(add);add.setOnClickListener(v->edit(null));
         ScrollView scroll=new ScrollView(a);content=a.column();scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(a.dp(380),a.getResources().getDisplayMetrics().heightPixels/2)));
         choice.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){tab=pos;render();}});
@@ -99,10 +99,7 @@ final class Planner {
         if(item!=null)d.getButton(-3).setOnClickListener(v->new AlertDialog.Builder(a).setTitle("Delete "+item.name+"?").setMessage("Existing spending history will not be changed.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(x,w)->{try{a.store.getWritableDatabase().delete("plans","_id=?",new String[]{Long.toString(item.id)});d.dismiss();render();}catch(android.database.SQLException ex){Toast.makeText(a,"Could not delete",Toast.LENGTH_LONG).show();}}).show());
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }
-    static LocalDate nextDue(LocalDate d,int repeat,int anchor){
-        if(repeat==1)return d.plusWeeks(1);if(repeat==2)return d.plusWeeks(2);
-        LocalDate n=repeat==3?d.plusMonths(1):d.plusYears(1);return n.withDayOfMonth(Math.min(anchor,n.lengthOfMonth()));
-    }
+    static LocalDate nextDue(LocalDate d,int repeat,int anchor){return SpendMath.nextDue(d,repeat,anchor);}
     ScrollView scrollForm(LinearLayout form){ScrollView s=new ScrollView(a);s.addView(form);return s;}
     void pay(Item item){
         LinearLayout form=a.column();form.setPadding(a.dp(20),a.dp(8),a.dp(20),a.dp(12));
