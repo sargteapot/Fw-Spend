@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
         LinearLayout actions=new LinearLayout(this);
         Button scan=new Button(this), stats=new Button(this);scan.setText("Scan receipt");stats.setText("Stats");scan.setAllCaps(false);stats.setAllCaps(false);
         actions.addView(scan,new LinearLayout.LayoutParams(0,dp(52),1));actions.addView(stats,new LinearLayout.LayoutParams(0,dp(52),1));Button plan=new Button(this);plan.setText("Plan");plan.setAllCaps(false);actions.addView(plan,new LinearLayout.LayoutParams(0,dp(52),1));root.addView(actions);
+        Button dataButton=new Button(this);dataButton.setText("Backup / export");dataButton.setAllCaps(false);root.addView(dataButton,new LinearLayout.LayoutParams(-1,dp(46)));dataButton.setOnClickListener(v->new SpendData(this).show());
         plan.setOnClickListener(v->new Planner(this).show());
         scan.setOnClickListener(v->chooseReceipt());stats.setOnClickListener(v->showStats());
         TextView h=text("History",18,INK);h.setPadding(0,dp(18),0,dp(8));root.addView(h);
@@ -120,7 +121,7 @@ public class MainActivity extends Activity {
     }
     void clearPhoto(){if(receiptPhoto!=null){receiptPhoto.delete();receiptPhoto=null;}}
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request!=CAMERA&&request!=GALLERY)return;
+        super.onActivityResult(request,result,data);if(SpendData.handles(request)){if(result==RESULT_OK&&data!=null&&data.getData()!=null)new SpendData(this).handle(request,data.getData());return;}if(request!=CAMERA&&request!=GALLERY)return;
         if(result!=RESULT_OK){clearPhoto();return;}
         Uri uri=request==CAMERA&&receiptPhoto!=null?Uri.fromFile(receiptPhoto):data==null?null:data.getData();
         if(uri==null){clearPhoto();return;}

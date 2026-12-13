@@ -1,0 +1,150 @@
+package nz.co.fordwalls.fwspend;
+
+import android.app.AlertDialog;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.net.Uri;
+import android.widget.Toast;
+import org.json.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.Instant;
+import java.math.BigDecimal;
+import java.util.*;
+
+final class SpendData {
+    static final int BACKUP=201, RESTORE=202, CSV=203;
+    static final int MAX=16*1024*1024, ROW_LIMIT=100000;
+    static final String[] SPEND={"_id","cents","place","spent_at","category"};
+    static final String[] PLANS={"_id","kind","name","cents","saved","due","repeat_mode","anchor","done"};
+    final MainActivity a;
+    SpendData(MainActivity a){this.a=a;}
+    static boolean handles(int r){return r==BACKUP||r==RESTORE||r==CSV;}
+    void show(){
+        new AlertDialog.Builder(a).setTitle("Your data")
+          .setMessage("Backups contain spending and all plans. Files are not encrypted; save them somewhere private. CSV is for spreadsheets, not restoration.")
+          .setItems(new String[]{"Create full backup","Restore full backup","Export spending CSV"},(d,n)->pick(n==0?BACKUP:n==1?RESTORE:CSV))
+          .setNegativeButton("Cancel",null).show();
+    }
+    void pick(int r){
+        Intent i=new Intent(r==RESTORE?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(r==RESTORE?"*/*":r==CSV?"text/csv":"application/json");
+        if(r!=RESTORE)i.putExtra(Intent.EXTRA_TITLE,"FW-Spend-"+LocalDate.now()+(r==CSV?".csv":".json"));
+        try{a.startActivityForResult(i,r);}catch(Exception ex){message("No file picker available");}
+    }
+    void message(String s){Toast.makeText(a,s,Toast.LENGTH_LONG).show();}
+    void handle(int r,Uri uri){
+        try{
+            if(r==RESTORE){Snapshot s=readBackup(uri);confirm(s);}
+            else{
+                byte[] bytes=r==BACKUP?snapshot().toString().getBytes(StandardCharsets.UTF_8):csv();
+                if(bytes.length>MAX)throw new IOException("Export exceeds size limit");
+                try(OutputStream out=a.getContentResolver().openOutputStream(uri,"wt")){
+                    if(out==null)throw new IOException("Cannot open output");out.write(bytes);out.flush();
+                }
+                message(r==BACKUP?"Backup saved":"Spending CSV saved");
+            }
+        }catch(Exception ex){message(r==RESTORE?"Backup could not be read or is invalid. Nothing changed.":"Export failed. Check the selected file.");}
+    }
+    JSONObject snapshot()throws Exception{
+        SQLiteDatabase db=a.store.getReadableDatabase();db.beginTransaction();
+        try{
+            JSONObject result=new JSONObject().put("format","FW Spend").put("version",1).put("currency","NZD")
+              .put("createdAt",Instant.now().toString()).put("spend",rows(db,"spend",SPEND)).put("plans",rows(db,"plans",PLANS));
+            db.setTransactionSuccessful();return result;
+        }finally{db.endTransaction();}
+    }
+    static JSONArray rows(SQLiteDatabase db,String table,String[] columns)throws Exception{
+        JSONArray arr=new JSONArray();
+        try(Cursor c=db.query(table,columns,null,null,null,null,"_id ASC")){
+            while(c.moveToNext()){
+                if(arr.length()>=ROW_LIMIT)throw new IOException("Too many records");
+                JSONObject row=new JSONObject();
+                for(int i=0;i<columns.length;i++)row.put(columns[i],c.getType(i)==Cursor.FIELD_TYPE_INTEGER?(Object)c.getLong(i):c.getString(i));
+                arr.put(row);
+            }
+        }
+        return arr;
+    }
+    byte[] csv()throws Exception{
+        StringBuilder b=new StringBuilder("Record ID,Amount NZD,Merchant,Date/time (UTC),Category\r\n");
+        try(Cursor c=a.store.getReadableDatabase().query("spend",SPEND,null,null,null,null,"spent_at DESC, _id DESC")){
+            while(c.moveToNext()){
+                b.append(c.getLong(0)).append(',').append(BigDecimal.valueOf(c.getLong(1),2).toPlainString()).append(',')
+                 .append(ExportText.cell(c.getString(2))).append(',').append(Instant.ofEpochMilli(c.getLong(3))).append(',')
+                 .append(ExportText.cell(c.getString(4))).append("\r\n");
+                if(b.length()>MAX)throw new IOException("Too many records");
+            }
+        }
+        return b.toString().getBytes(StandardCharsets.UTF_8);
+    }
+    Snapshot readBackup(Uri uri)throws Exception{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try(InputStream in=a.getContentResolver().openInputStream(uri)){
+            if(in==null)throw new IOException("No input");byte[] buf=new byte[8192];int n;
+            while((n=in.read(buf))!=-1){if(out.size()+n>MAX)throw new IOException("Backup too large");out.write(buf,0,n);}
+        }
+        JSONTokener tok=new JSONTokener(new String(out.toByteArray(),StandardCharsets.UTF_8));
+        Object obj=tok.nextValue();if(!(obj instanceof JSONObject)||tok.nextClean()!=0)throw new IOException("Invalid JSON");
+        return validate((JSONObject)obj);
+    }
+    static class Snapshot{
+        final List<ContentValues> spend,plans;
+        Snapshot(List<ContentValues>s,List<ContentValues>p){spend=s;plans=p;}
+    }
+    static long number(JSONObject o,String key,long min,long max)throws Exception{
+        Object v=o.get(key);
+        if(!(v instanceof Integer)&&!(v instanceof Long))throw new IOException("Expected integer");
+        long n=((Number)v).longValue();if(n<min||n>max)throw new IOException("Invalid integer");return n;
+    }
+    static String str(JSONObject o,String key,boolean required)throws Exception{
+        Object v=o.get(key);if(!(v instanceof String))throw new IOException("Expected string");
+        String s=(String)v;if((required&&s.trim().isEmpty())||s.length()>100000||s.indexOf(0)>=0)throw new IOException("Invalid text");return s;
+    }
+    static List<ContentValues> validatedRows(JSONArray arr,boolean plan)throws Exception{
+        if(arr.length()>ROW_LIMIT)throw new IOException("Too many records");
+        List<ContentValues> list=new ArrayList<>();Set<Long> ids=new HashSet<>();
+        for(int i=0;i<arr.length();i++){
+            JSONObject row=arr.getJSONObject(i);ContentValues cv=new ContentValues();
+            long id=number(row,"_id",1,Long.MAX_VALUE-1);if(!ids.add(id))throw new IOException("Duplicate ID");cv.put("_id",id);
+            cv.put("cents",number(row,"cents",1,Long.MAX_VALUE));
+            if(!plan){
+                cv.put("place",str(row,"place",true));cv.put("category",str(row,"category",false));
+                cv.put("spent_at",number(row,"spent_at",Long.MIN_VALUE,Long.MAX_VALUE));
+            }else{
+                int kind=(int)number(row,"kind",0,2),repeat=(int)number(row,"repeat_mode",0,4);
+                long saved=number(row,"saved",0,Long.MAX_VALUE);String due=str(row,"due",false);
+                if(!due.isEmpty())LocalDate.parse(due);
+                if((kind==2&&due.isEmpty())||(kind!=2&&repeat!=0)||(kind!=0&&saved!=0)||(kind==1&&!due.isEmpty()))throw new IOException("Invalid plan");
+                cv.put("kind",kind);cv.put("name",str(row,"name",true));cv.put("saved",saved);cv.put("due",due);
+                cv.put("repeat_mode",repeat);cv.put("anchor",number(row,"anchor",1,31));cv.put("done",number(row,"done",0,1));
+            }
+            list.add(cv);
+        }
+        return list;
+    }
+    static Snapshot validate(JSONObject obj)throws Exception{
+        if(!"FW Spend".equals(obj.get("format"))||!"NZD".equals(obj.get("currency"))||number(obj,"version",1,1)!=1)throw new IOException("Unsupported backup");
+        return new Snapshot(validatedRows(obj.getJSONArray("spend"),false),validatedRows(obj.getJSONArray("plans"),true));
+    }
+    void confirm(Snapshot s){
+        new AlertDialog.Builder(a).setTitle("Replace local spending and plans?")
+          .setMessage("This backup contains "+s.spend.size()+" spending records and "+s.plans.size()+" plans. Restoring replaces ALL existing spending, goals, wishlist and bills. Create a backup first if you need the existing records. This does not merge.")
+          .setNegativeButton("Cancel",null).setPositiveButton("Replace all",(d,w)->restore(s)).show();
+    }
+    void restore(Snapshot s){
+        try{
+            SQLiteDatabase db=a.store.getWritableDatabase();db.beginTransaction();
+            try{
+                db.delete("spend",null,null);db.delete("plans",null,null);
+                for(ContentValues cv:s.spend)db.insertOrThrow("spend",null,cv);
+                for(ContentValues cv:s.plans)db.insertOrThrow("plans",null,cv);
+                db.setTransactionSuccessful();
+            }finally{db.endTransaction();}
+        }catch(Exception ex){message("Restore failed; existing records retained");return;}
+        a.refresh();message("Backup restored");
+    }
+}

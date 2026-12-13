@@ -36,6 +36,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Run standalone data tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/spend-tests"
+          javac -d "$RUNNER_TEMP/spend-tests" app/src/main/java/nz/co/fordwalls/fwspend/ExportText.java app/src/main/java/nz/co/fordwalls/fwspend/ReceiptParser.java tests/ExportTextTest.java tests/ReceiptParserTest.java
+          java -cp "$RUNNER_TEMP/spend-tests" nz.co.fordwalls.fwspend.ExportTextTest
+          java -cp "$RUNNER_TEMP/spend-tests" nz.co.fordwalls.fwspend.ReceiptParserTest
       - name: Build release
         env:
           FW_SPEND_KEY_PASSWORD: ${{ secrets.FW_SPEND_KEY_PASSWORD }}
@@ -73,7 +79,7 @@ jobs:
             echo "Release already exists; refusing overwrite."
             exit 1
           fi
-          gh release create "v$SPEND_VERSION" "$SPEND_ASSET" "$SPEND_ASSET.sha256" --target "$GITHUB_SHA" --title "FW Spend $SPEND_VERSION" --notes "Early signed preview: spending, receipt scanning, categories, statistics, goals, wishlist and recurring bills. Device testing and backup/export pending." --prerelease
+          gh release create "v$SPEND_VERSION" "$SPEND_ASSET" "$SPEND_ASSET.sha256" --target "$GITHUB_SHA" --title "FW Spend $SPEND_VERSION" --notes "Early signed preview: spending, receipt scanning, categories, statistics, goals, wishlist and recurring bills. Manual JSON backup/restore and CSV export. Device testing pending." --prerelease
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/fw-spend.p12"

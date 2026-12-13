@@ -5,7 +5,7 @@
   "name": "FW Spend",
   "packageName": "nz.co.fordwalls.fwspend",
   "status": "experimental",
-  "description": "A simple offline expenditure tracker for everyday spending. Record final NZD payments, merchant, date and optional category. Scan receipts on-device and confirm the suggested details, view spending statistics, set savings goals, track wishlist purchases and manage upcoming or recurring bills. Only confirmed payments count as expenditure. Early preview: no bank access, cloud sync, automatic payments or backup/export yet.",
+  "description": "A simple offline expenditure tracker for everyday spending. Record final NZD payments, merchant, date and optional category. Scan receipts on-device and confirm the suggested details, view spending statistics, set savings goals, track wishlist purchases and manage upcoming or recurring bills. Only confirmed payments count as expenditure. Early preview: manual JSON backup and restore plus spending CSV export; no bank access, cloud sync or automatic payments.",
   "certificateSha256": "c094cc070cd8222a63366e04a79a9ab441224213f7f82cf0b6a6451639276a27",
   "iconPath": "assets/spend.webp"
 }
