@@ -34,9 +34,9 @@ public class MainActivity extends Activity {
         Entry(long i,long c,String p,long w,String cat){id=i;cents=c;place=p;when=w;category=cat;}
     }
     static class Store extends SQLiteOpenHelper {
-        Store(Context c){super(c,"spend.db",null,2);}
-        public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE spend (_id INTEGER PRIMARY KEY AUTOINCREMENT, cents INTEGER NOT NULL CHECK(cents > 0), place TEXT NOT NULL, spent_at INTEGER NOT NULL, category TEXT NOT NULL DEFAULT '')");}
-        public void onUpgrade(SQLiteDatabase d,int oldV,int newV){if(oldV==1 && newV==2){d.execSQL("ALTER TABLE spend ADD COLUMN category TEXT NOT NULL DEFAULT ''");}else throw new IllegalStateException("Missing migration");}
+        Store(Context c){super(c,"spend.db",null,3);}
+        public void onCreate(SQLiteDatabase d){d.execSQL("CREATE TABLE spend (_id INTEGER PRIMARY KEY AUTOINCREMENT, cents INTEGER NOT NULL CHECK(cents > 0), place TEXT NOT NULL, spent_at INTEGER NOT NULL, category TEXT NOT NULL DEFAULT '')");Planner.createTable(d);}
+        public void onUpgrade(SQLiteDatabase d,int oldV,int newV){if(oldV<2)d.execSQL("ALTER TABLE spend ADD COLUMN category TEXT NOT NULL DEFAULT ''");if(oldV<3)Planner.createTable(d);}
     }
     int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
@@ -57,7 +57,8 @@ public class MainActivity extends Activity {
         Button add=new Button(this);add.setText("+ Add expenditure");add.setAllCaps(false);add.setTextSize(18);add.setTextColor(INK);add.setBackground(bg(BLUE));root.addView(add,new LinearLayout.LayoutParams(-1,dp(54)));add.setOnClickListener(v->edit(null));
         LinearLayout actions=new LinearLayout(this);
         Button scan=new Button(this), stats=new Button(this);scan.setText("Scan receipt");stats.setText("Stats");scan.setAllCaps(false);stats.setAllCaps(false);
-        actions.addView(scan,new LinearLayout.LayoutParams(0,dp(52),1));actions.addView(stats,new LinearLayout.LayoutParams(0,dp(52),1));root.addView(actions);
+        actions.addView(scan,new LinearLayout.LayoutParams(0,dp(52),1));actions.addView(stats,new LinearLayout.LayoutParams(0,dp(52),1));Button plan=new Button(this);plan.setText("Plan");plan.setAllCaps(false);actions.addView(plan,new LinearLayout.LayoutParams(0,dp(52),1));root.addView(actions);
+        plan.setOnClickListener(v->new Planner(this).show());
         scan.setOnClickListener(v->chooseReceipt());stats.setOnClickListener(v->showStats());
         TextView h=text("History",18,INK);h.setPadding(0,dp(18),0,dp(8));root.addView(h);
         FrameLayout frame=new FrameLayout(this);ListView list=new ListView(this);list.setDivider(new android.graphics.drawable.ColorDrawable(BG));list.setDividerHeight(dp(6));adapter=new History();list.setAdapter(adapter);list.setOnItemClickListener((p,v,pos,id)->edit(entries.get(pos)));frame.addView(list,new FrameLayout.LayoutParams(-1,-1));
