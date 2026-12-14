@@ -36,7 +36,7 @@ final class Planner {
     String displayDate(String iso){return LocalDate.parse(iso).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM));}
     void show(){
         LinearLayout root=a.column();root.setPadding(a.dp(14),a.dp(4),a.dp(14),a.dp(12));
-        Spinner choice=new Spinner(a);choice.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,LABELS));root.addView(choice);Button calendar=button("Bill calendar / payday forecast");a.wide(root,calendar);calendar.setOnClickListener(v->new BillCalendar(a).show());
+        Spinner choice=new Spinner(a);choice.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,LABELS));root.addView(choice);Button calendar=button("Bill calendar / payday forecast");a.wide(root,calendar);calendar.setOnClickListener(v->new BillCalendar(a).show());Button reminder=button("Bill reminders");a.wide(root,reminder);reminder.setOnClickListener(v->BillReminder.settings(a));
         Button add=button("+ Add");root.addView(add);add.setOnClickListener(v->edit(null));
         ScrollView scroll=new ScrollView(a);content=a.column();scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(a.dp(380),a.getResources().getDisplayMetrics().heightPixels/2)));
         choice.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){tab=pos;render();}});
@@ -94,7 +94,7 @@ final class Planner {
             long target=cents(cost,false),balance=saved==null?0:cents(saved,true);if(target<0||balance<0)return;
             String when=due[0]==null?"":due[0].toString();ContentValues cv=new ContentValues();cv.put("kind",kind);cv.put("name",n);cv.put("cents",target);cv.put("saved",balance);cv.put("due",when);cv.put("repeat_mode",kind==2?repeat.getSelectedItemPosition():0);
             cv.put("anchor",due[0]==null?1:item!=null&&when.equals(item.due)?item.anchor:due[0].getDayOfMonth());
-            try{SQLiteDatabase db=a.store.getWritableDatabase();if(item==null)db.insertOrThrow("plans",null,cv);else db.update("plans",cv,"_id=?",new String[]{Long.toString(item.id)});d.dismiss();render();}catch(android.database.SQLException ex){Toast.makeText(a,"Could not save",Toast.LENGTH_LONG).show();}
+            try{SQLiteDatabase db=a.store.getWritableDatabase();if(item==null)db.insertOrThrow("plans",null,cv);else db.update("plans",cv,"_id=?",new String[]{Long.toString(item.id)});d.dismiss();render();BillReminder.ensure(a);}catch(android.database.SQLException ex){Toast.makeText(a,"Could not save",Toast.LENGTH_LONG).show();}
         });
         if(item!=null)d.getButton(-3).setOnClickListener(v->new AlertDialog.Builder(a).setTitle("Delete "+item.name+"?").setMessage("Existing spending history will not be changed.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(x,w)->{try{a.store.getWritableDatabase().delete("plans","_id=?",new String[]{Long.toString(item.id)});d.dismiss();render();}catch(android.database.SQLException ex){Toast.makeText(a,"Could not delete",Toast.LENGTH_LONG).show();}}).show());
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -119,7 +119,7 @@ final class Planner {
                 ContentValues entry=new ContentValues();entry.put("cents",amount);entry.put("place",where);entry.put("category",cat.getText().toString().trim());entry.put("what",what.getText().toString().trim());entry.put("spent_at",time.getTimeInMillis());db.insertOrThrow("spend",null,entry);
                 db.setTransactionSuccessful();ok=true;
             }catch(RuntimeException ex){Toast.makeText(a,"Payment could not be recorded",Toast.LENGTH_LONG).show();}finally{db.endTransaction();}
-            if(ok){d.dismiss();a.refresh();render();}
+            if(ok){d.dismiss();a.refresh();render();BillReminder.ensure(a);}
         });
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }

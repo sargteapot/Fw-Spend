@@ -51,14 +51,14 @@ final class SpendData {
     JSONObject snapshot()throws Exception{
         SQLiteDatabase db=a.store.getReadableDatabase();db.beginTransaction();
         try{
-            JSONObject result=new JSONObject().put("format","FW Spend").put("version",3).put("currency","NZD")
-              .put("createdAt",Instant.now().toString()).put("spend",rows(db,"spend",SPEND)).put("plans",rows(db,"plans",PLANS)).put("fuelSeen",rows(db,"fuel_seen",new String[]{"source_id"}));
+            JSONObject result=new JSONObject().put("format","FW Spend").put("version",4).put("currency","NZD")
+              .put("createdAt",Instant.now().toString()).put("spend",rows(db,"spend",SPEND)).put("plans",rows(db,"plans",PLANS)).put("fuelSeen",rows(db,"fuel_seen",new String[]{"source_id"})).put("limits",rows(db,"spend_limits",new String[]{"category","period","cents"}));
             db.setTransactionSuccessful();return result;
         }finally{db.endTransaction();}
     }
     static JSONArray rows(SQLiteDatabase db,String table,String[] columns)throws Exception{
         JSONArray arr=new JSONArray();
-        try(Cursor c=db.query(table,columns,null,null,null,null,"_id ASC")){
+        try(Cursor c=db.query(table,columns,null,null,null,null,table.equals("fuel_seen")?"source_id ASC":table.equals("spend_limits")?"category ASC, period ASC":"_id ASC")){
             while(c.moveToNext()){
                 if(arr.length()>=ROW_LIMIT)throw new IOException("Too many records");
                 JSONObject row=new JSONObject();
@@ -91,8 +91,8 @@ final class SpendData {
         return validate((JSONObject)obj);
     }
     static class Snapshot{
-        final List<ContentValues> spend,plans;final Set<String> seen;
-        Snapshot(List<ContentValues>s,List<ContentValues>p,Set<String> ids){spend=s;plans=p;seen=ids;}
+        final List<ContentValues> spend,plans,limits;final Set<String> seen;
+        Snapshot(List<ContentValues>s,List<ContentValues>p,Set<String> ids,List<ContentValues> l){spend=s;plans=p;seen=ids;limits=l;}
     }
     static long number(JSONObject o,String key,long min,long max)throws Exception{
         Object v=o.get(key);
@@ -127,26 +127,29 @@ final class SpendData {
     }
     static Snapshot validate(JSONObject obj)throws Exception{
         if(!"FW Spend".equals(obj.get("format"))||!"NZD".equals(obj.get("currency")))throw new IOException("Unsupported backup");
-        long version=number(obj,"version",1,3);List<ContentValues> spends=validatedRows(obj.getJSONArray("spend"),false,version);Set<String> seen=new HashSet<>(),linked=new HashSet<>();
+        long version=number(obj,"version",1,4);List<ContentValues> spends=validatedRows(obj.getJSONArray("spend"),false,version);Set<String> seen=new HashSet<>(),linked=new HashSet<>();
         if(version>=3){JSONArray ids=obj.getJSONArray("fuelSeen");if(ids.length()>ROW_LIMIT)throw new IOException("Too many source IDs");for(int i=0;i<ids.length();i++){String id=str(ids.getJSONObject(i),"source_id",true);if(id.length()>100||!seen.add(id))throw new IOException("Invalid source ID");}}
         for(ContentValues cv:spends){String id=cv.getAsString("fuel_source");if(!id.isEmpty()&&(!linked.add(id)||!seen.contains(id)))throw new IOException("Invalid linked fuel record");}
-        return new Snapshot(spends,validatedRows(obj.getJSONArray("plans"),true,version),seen);
+        List<ContentValues> limits=new ArrayList<>();Set<String> keys=new HashSet<>();
+        if(version>=4){JSONArray ar=obj.getJSONArray("limits");if(ar.length()>500)throw new IOException("Too many limits");for(int i=0;i<ar.length();i++){JSONObject row=ar.getJSONObject(i);String cat=str(row,"category",true);if(cat.length()>200||!cat.equals(SpendLimits.key(cat)))throw new IOException("Invalid category");int period=(int)number(row,"period",0,1);if(!keys.add(cat+"\u0000"+period))throw new IOException("Duplicate limit");ContentValues cv=new ContentValues();cv.put("category",cat);cv.put("period",period);cv.put("cents",number(row,"cents",1,Long.MAX_VALUE));limits.add(cv);}}
+        return new Snapshot(spends,validatedRows(obj.getJSONArray("plans"),true,version),seen,limits);
     }
     void confirm(Snapshot s){
         new AlertDialog.Builder(a).setTitle("Replace local spending and plans?")
-          .setMessage("This backup contains "+s.spend.size()+" spending records and "+s.plans.size()+" plans. Restoring replaces ALL existing spending, goals, wishlist and bills. Create a backup first if you need the existing records. This does not merge. Fuel sync will be paused; select vehicles again after restoration.")
+          .setMessage("This backup contains "+s.spend.size()+" spending records and "+s.plans.size()+" plans. Restoring replaces ALL existing spending, goals, wishlist, bills and category limits. Create a backup first if you need the existing records. This does not merge. Fuel sync and bill reminders will be paused; enable them again after restoration.")
           .setNegativeButton("Cancel",null).setPositiveButton("Replace all",(d,w)->restore(s)).show();
     }
     void restore(Snapshot s){
         try{
             SQLiteDatabase db=a.store.getWritableDatabase();db.beginTransaction();
             try{
-                a.prefs.edit().remove(FuelLink.SELECTION).commit();db.delete("spend",null,null);db.delete("plans",null,null);db.delete("fuel_seen",null,null);
+                a.prefs.edit().remove(FuelLink.SELECTION).commit();db.delete("spend",null,null);db.delete("plans",null,null);db.delete("fuel_seen",null,null);db.delete("spend_limits",null,null);
                 for(ContentValues cv:s.spend)db.insertOrThrow("spend",null,cv);
                 for(ContentValues cv:s.plans)db.insertOrThrow("plans",null,cv);for(String id:s.seen){ContentValues v=new ContentValues();v.put("source_id",id);db.insertOrThrow("fuel_seen",null,v);}
+                for(ContentValues cv:s.limits)db.insertOrThrow("spend_limits",null,cv);
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
         }catch(Exception ex){message("Restore failed; existing records retained");return;}
-        a.refresh();message("Backup restored");
+        BillReminder.disable(a);a.refresh();message("Backup restored");
     }
 }

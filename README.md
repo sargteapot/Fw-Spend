@@ -11,3 +11,6 @@ FW interface: Falcon Blue, Mustang Red and Graphite, persistent dashboard period
 
 ## v0.8-alpha
 Daily, weekly, monthly and yearly spending graphs, exact period totals and previous complete period comparison; bill calendar through a chosen payday/date with overdue amounts and projected recurring dates kept separate; quick entry from recent purchases and explicitly saved favourites, merchant suggestions and optional category suggestions. All quick entries require confirmation. Favourites are device preferences, not yet included in data backup. No new database schema, permissions or automatic payments.
+
+## v0.9-alpha
+Optional weekly and monthly category limits with current recorded spending, remaining amount, near-limit and over-limit indicators. Limits never block transactions. Optional local daily bill reminders, chosen time and lead window, Android notification permission required. Inexact alarms may be delayed; reschedule on reboot, update and clock changes. No exact alarms or network notification service. Backup v4 includes limits and accepts older versions; restores pause reminders and Fuel sync. Fixed fuel-seen export ordering (source_id rather than nonexistent _id). Device testing pending.

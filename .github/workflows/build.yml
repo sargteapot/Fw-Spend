@@ -39,10 +39,11 @@ jobs:
       - name: Run standalone data tests
         run: |
           mkdir -p "$RUNNER_TEMP/spend-tests"
-          javac -d "$RUNNER_TEMP/spend-tests" app/src/main/java/nz/co/fordwalls/fwspend/ExportText.java app/src/main/java/nz/co/fordwalls/fwspend/ReceiptParser.java tests/ExportTextTest.java tests/ReceiptParserTest.java app/src/main/java/nz/co/fordwalls/fwspend/SpendMath.java tests/SpendMathTest.java
+          javac -d "$RUNNER_TEMP/spend-tests" app/src/main/java/nz/co/fordwalls/fwspend/ExportText.java app/src/main/java/nz/co/fordwalls/fwspend/ReceiptParser.java tests/ExportTextTest.java tests/ReceiptParserTest.java app/src/main/java/nz/co/fordwalls/fwspend/SpendMath.java tests/SpendMathTest.java app/src/main/java/nz/co/fordwalls/fwspend/LimitMath.java tests/LimitMathTest.java
           java -cp "$RUNNER_TEMP/spend-tests" nz.co.fordwalls.fwspend.ExportTextTest
           java -cp "$RUNNER_TEMP/spend-tests" nz.co.fordwalls.fwspend.ReceiptParserTest
           java -cp "$RUNNER_TEMP/spend-tests" nz.co.fordwalls.fwspend.SpendMathTest
+          java -cp "$RUNNER_TEMP/spend-tests" nz.co.fordwalls.fwspend.LimitMathTest
       - name: Build release
         env:
           FW_SPEND_KEY_PASSWORD: ${{ secrets.FW_SPEND_KEY_PASSWORD }}
@@ -80,7 +81,7 @@ jobs:
             echo "Release already exists; refusing overwrite."
             exit 1
           fi
-          gh release create "v$SPEND_VERSION" "$SPEND_ASSET" "$SPEND_ASSET.sha256" --target "$GITHUB_SHA" --title "FW Spend $SPEND_VERSION" --notes "Spending trend graphs, previous-period comparison, bill calendar and payday forecast, quick entry and favourites. Existing FW themes, backup and opt-in Fuel sync retained. Device testing pending." --prerelease
+          gh release create "v$SPEND_VERSION" "$SPEND_ASSET" "$SPEND_ASSET.sha256" --target "$GITHUB_SHA" --title "FW Spend $SPEND_VERSION" --notes "Optional category spending limits and daily bill notifications, backup v4 with limits and fixed fuel marker export. Device testing pending." --prerelease
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/fw-spend.p12"
