@@ -44,6 +44,7 @@ jobs:
           java -cp "$RUNNER_TEMP/spend-tests" nz.co.fordwalls.fwspend.ReceiptParserTest
           java -cp "$RUNNER_TEMP/spend-tests" nz.co.fordwalls.fwspend.SpendMathTest
           java -cp "$RUNNER_TEMP/spend-tests" nz.co.fordwalls.fwspend.LimitMathTest
+          python3 tests/fuel_matches.py
       - name: Build release
         env:
           FW_SPEND_KEY_PASSWORD: ${{ secrets.FW_SPEND_KEY_PASSWORD }}
@@ -81,7 +82,7 @@ jobs:
             echo "Release already exists; refusing overwrite."
             exit 1
           fi
-          gh release create "v$SPEND_VERSION" "$SPEND_ASSET" "$SPEND_ASSET.sha256" --target "$GITHUB_SHA" --title "FW Spend $SPEND_VERSION" --notes "Optional category spending limits and daily bill notifications, backup v4 with limits and fixed fuel marker export. Device testing pending." --prerelease
+          gh release create "v$SPEND_VERSION" "$SPEND_ASSET" "$SPEND_ASSET.sha256" --target "$GITHUB_SHA" --title "FW Spend $SPEND_VERSION" --notes "Review possible fuel matches, keep separate purchases and compare corrected amounts without silently replacing local edits. Device testing pending." --prerelease
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/fw-spend.p12"

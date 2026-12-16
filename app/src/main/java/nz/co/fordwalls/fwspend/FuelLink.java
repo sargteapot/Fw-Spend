@@ -70,8 +70,10 @@ final class FuelLink {
         }catch(Exception e){msg("Could not save vehicle selection");}
     }
     static class Fill{
-        String id,vehicle,kind,station;long time,cents,ml;
-        Fill(Cursor c){id=c.getString(0);vehicle=c.getString(1);time=c.getLong(2);cents=c.getLong(3);kind=c.getString(4);ml=c.getLong(5);station=c.getString(6);}
+        String id,vehicle,kind,station,basis;long time,cents,ml;
+        Fill(Cursor c){id=c.getString(0);vehicle=c.getString(1);time=c.getLong(2);cents=c.getLong(3);kind=c.getString(4);ml=c.getLong(5);station=c.getString(6);
+            int column=c.getColumnIndex("actual_override");
+            basis=column<0?"Payment basis unavailable":c.getInt(column)==1?"Actual paid":"Calculated payment";}
     }
     List<Fill> fills(JSONObject selection)throws Exception{
         List<String> ids=new ArrayList<>();Iterator<String> it=selection.keys();while(it.hasNext())ids.add(it.next());if(ids.size()>500)throw new IllegalStateException("Too many vehicles");
@@ -82,10 +84,81 @@ final class FuelLink {
                 if(f.cents>0&&f.time>=selection.getLong(f.vehicle))out.add(f);}
         }return out;
     }
+    static final String CANDIDATES="SELECT _id,cents,place,spent_at,category FROM spend WHERE fuel_source='' AND lower(trim(category)) IN ('fuel','') AND cents=? AND spent_at>=? AND spent_at<? ORDER BY spent_at,_id";
+    static final String LINKED="SELECT _id,cents,place,spent_at,category FROM spend WHERE fuel_source=? AND fuel_source<>''";
+    static final String UNCHANGED="_id=? AND cents=? AND place=? AND spent_at=? AND category=? AND fuel_source=?";
+    static final class Review {
+        final Fill fill;
+        final String name,place,category;
+        final long row,cents,time;
+        final boolean linked;
+        Review(Fill fill,String name,Cursor c,boolean linked){
+            this.fill=fill;this.name=name;this.linked=linked;
+            row=c.getLong(0);cents=c.getLong(1);place=c.getString(2);time=c.getLong(3);category=c.getString(4);
+        }
+        String[] snapshot(){return new String[]{Long.toString(row),Long.toString(cents),place,Long.toString(time),category,linked?fill.id:""};}
+    }
+    static void add(SQLiteDatabase db,Fill f,String name){
+        ContentValues v=new ContentValues();v.put("cents",f.cents);v.put("place",f.station==null||f.station.trim().isEmpty()?"FW Fuel":f.station);v.put("spent_at",f.time);v.put("category","Fuel");v.put("what",f.kind+" · "+BigDecimal.valueOf(f.ml,3).stripTrailingZeros().toPlainString()+" L · "+name+" · "+f.basis);v.put("fuel_source",f.id);db.insertOrThrow("spend",null,v);
+        ContentValues marker=new ContentValues();marker.put("source_id",f.id);db.insertOrThrow("fuel_seen",null,marker);
+    }
+    static boolean seen(SQLiteDatabase db,String id){
+        try(Cursor c=db.rawQuery("SELECT 1 FROM fuel_seen WHERE source_id=?",new String[]{id})){return c.moveToFirst();}
+    }
+    static String day(long time){return Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate().toString();}
+    void review(List<Review> pending,String selection){
+        String[] labels=new String[pending.size()];
+        for(int i=0;i<labels.length;i++){
+            Review item=pending.get(i);
+            labels[i]=(item.linked?"Amount differs":"Possible match")+" · "+day(item.time)+" · "+item.place+" · "+a.amount(item.cents)+" → "+a.amount(item.fill.cents);
+        }
+        new AlertDialog.Builder(a).setTitle("Review fuel expenses").setItems(labels,(d,i)->{
+            Review item=pending.get(i);Fill f=item.fill;
+            AlertDialog.Builder confirm=new AlertDialog.Builder(a)
+                .setTitle(item.linked?"Review linked amount":"Same purchase?")
+                .setMessage("Spend · "+day(item.time)+" · "+item.place+" · "+a.amount(item.cents)+"\nFW Fuel · "+day(f.time)+" · "+item.name+" · "+f.station+" · "+a.amount(f.cents)+"\n"+f.basis+
+                        (item.linked?"\nOnly the amount will change if you choose Use Fuel amount.":"\nLink existing keeps the manual expense. Keep both adds a separate payment."))
+                .setNegativeButton("Leave unchanged",null)
+                .setPositiveButton(item.linked?"Use Fuel amount":"Link existing",(x,y)->resolve(item,false,selection));
+            if(!item.linked)confirm.setNeutralButton("Keep both",(x,y)->resolve(item,true,selection));
+            confirm.show();
+        }).setNegativeButton("Later",null).show();
+    }
+    void resolve(Review item,boolean both,String selection){
+        if(!busy.compareAndSet(false,true)){msg("Sync busy. Try again.");return;}
+        new Thread(()->{
+            boolean ok=false;
+            try(MainActivity.Store store=new MainActivity.Store(a.getApplicationContext())){
+                SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();
+                try{
+                    if(!selection.equals(raw())||(!item.linked&&seen(db,item.fill.id)))throw new IllegalStateException();
+                    if(both){
+                        if(item.linked)throw new IllegalStateException();
+                        try(Cursor c=db.query("spend",new String[]{"_id"},UNCHANGED,item.snapshot(),null,null,null)){
+                            if(!c.moveToFirst())throw new IllegalStateException();
+                        }
+                        add(db,item.fill,item.name);
+                    }else{
+                        ContentValues changes=new ContentValues();
+                        if(item.linked)changes.put("cents",item.fill.cents);else changes.put("fuel_source",item.fill.id);
+                        if(db.update("spend",changes,UNCHANGED,item.snapshot())!=1)throw new IllegalStateException();
+                        if(!item.linked){
+                            ContentValues marker=new ContentValues();marker.put("source_id",item.fill.id);
+                            db.insertOrThrow("fuel_seen",null,marker);
+                        }
+                    }
+                    db.setTransactionSuccessful();
+                }finally{db.endTransaction();}
+                ok=true;
+            }catch(Exception e){msg("Could not confirm this match. Sync again to refresh the list.");}
+            finally{busy.set(false);}
+            if(ok)ui(()->{a.refresh();sync(true);});
+        },"spend-fuel-review").start();
+    }
     void sync(boolean manual){
         final String raw=raw();final JSONObject selection=selected();if(selection.length()==0){if(manual)msg("Select personal vehicles first");return;}
         if(!busy.compareAndSet(false,true)){if(manual)msg("Fuel sync already running");return;}
-        new Thread(()->{int added=0,possible=0;MainActivity.Store store=null;try{
+        new Thread(()->{int added=0;List<Review> pending=new ArrayList<>();MainActivity.Store store=null;try{
             Map<String,String> names=new HashMap<>();for(Vehicle v:vehicles())names.put(v.id,v.label);
             List<Fill> fills=fills(selection);
             store=new MainActivity.Store(a.getApplicationContext());SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();
@@ -93,15 +166,29 @@ final class FuelLink {
                 if(!raw.equals(raw()))return;
                 for(Fill f:fills){
                     if(!names.containsKey(f.vehicle))continue;
-                    try(Cursor exists=db.rawQuery("SELECT 1 FROM fuel_seen WHERE source_id=?",new String[]{f.id})){if(exists.moveToFirst())continue;}
+                    try(Cursor linked=db.rawQuery(LINKED,new String[]{f.id})){
+                        if(linked.moveToFirst()){
+                            if(linked.getLong(1)!=f.cents)pending.add(new Review(f,names.get(f.vehicle),linked,true));
+                            continue;
+                        }
+                    }
+                    if(seen(db,f.id))continue;
                     LocalDate day=Instant.ofEpochMilli(f.time).atZone(ZoneId.systemDefault()).toLocalDate();
                     long start=day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),end=day.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
-                    try(Cursor dup=db.rawQuery("SELECT 1 FROM spend WHERE fuel_source='' AND cents=? AND spent_at>=? AND spent_at<? LIMIT 1",new String[]{Long.toString(f.cents),Long.toString(start),Long.toString(end)})){if(dup.moveToFirst()){possible++;continue;}}
-                    ContentValues v=new ContentValues();v.put("cents",f.cents);v.put("place",f.station==null||f.station.trim().isEmpty()?"FW Fuel":f.station);v.put("spent_at",f.time);v.put("category","Fuel");v.put("what",f.kind+" · "+BigDecimal.valueOf(f.ml,3).stripTrailingZeros().toPlainString()+" L · "+names.get(f.vehicle));v.put("fuel_source",f.id);db.insertOrThrow("spend",null,v);
-                    ContentValues marker=new ContentValues();marker.put("source_id",f.id);db.insertOrThrow("fuel_seen",null,marker);added++;
+                    try(Cursor dup=db.rawQuery(CANDIDATES,new String[]{Long.toString(f.cents),Long.toString(start),Long.toString(end)})){
+                        if(dup.moveToFirst()){
+                            do{pending.add(new Review(f,names.get(f.vehicle),dup,false));}while(dup.moveToNext());
+                            continue;
+                        }
+                    }
+                    add(db,f,names.get(f.vehicle));added++;
                 }db.setTransactionSuccessful();
             }finally{db.endTransaction();}
-            final int imported=added,duplicates=possible;ui(()->{if(imported>0)a.refresh();if(manual||imported>0)Toast.makeText(a,imported+" fuel expense(s) added"+(duplicates>0?" · "+duplicates+" possible manual duplicate(s) skipped":""),Toast.LENGTH_LONG).show();});
+            final int imported=added;ui(()->{
+                if(imported>0)a.refresh();
+                if(manual||imported>0||!pending.isEmpty())Toast.makeText(a,imported+" fuel expense(s) added"+(!pending.isEmpty()?" · "+pending.size()+" to review in Settings → Sync & review fuel":""),Toast.LENGTH_LONG).show();
+                if(manual&&!pending.isEmpty())review(pending,raw);
+            });
         }catch(Exception e){if(manual)msg("Fuel sync failed. Check that FW Fuel is updated.");}finally{if(store!=null)store.close();busy.set(false);}},"spend-fuel-sync").start();
     }
 }
